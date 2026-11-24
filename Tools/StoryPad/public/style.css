@@ -15,6 +15,7 @@
   --warn: #a86400;
   --serif: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "PMingLiU", ui-serif, Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --prose: var(--sans);
   --radius: 12px;
   --editor-size: 18px;
 }
@@ -305,7 +306,7 @@ button.wide { width: 100%; }
   background: var(--bg);
   color: var(--fg);
   padding: 16px 18px 24px;
-  font-family: var(--serif);
+  font-family: var(--prose);
   font-size: var(--editor-size);
   line-height: 1.9;
   letter-spacing: 0.01em;
@@ -353,7 +354,7 @@ button.wide { width: 100%; }
 
 #preview-body { padding: 18px 20px 60px; }
 
-.md { font-family: var(--serif); font-size: 17px; line-height: 1.9; }
+.md { font-family: var(--prose); font-size: 17px; line-height: 1.9; }
 .md h1, .md h2, .md h3, .md h4 { line-height: 1.45; margin: 1.6em 0 0.6em; }
 .md h1 { font-size: 1.5em; }
 .md h2 { font-size: 1.28em; padding-bottom: 0.2em; border-bottom: 1px solid var(--line); }
@@ -530,6 +531,22 @@ button.wide { width: 100%; }
 }
 .version-row .when { flex: 1; }
 .version-row .size { font-size: 12px; color: var(--muted); }
+
+.font-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  text-align: left;
+}
+
+.font-row[data-current="1"] { border-color: var(--accent); }
+.font-sample { font-size: 17px; line-height: 1.7; }
+.font-meta { font-size: 12px; color: var(--muted); }
 
 .toast {
   position: fixed;

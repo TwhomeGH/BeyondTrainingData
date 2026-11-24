@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFileSync } from 'node:child_process';
+import httpMod from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -41,7 +42,7 @@ async function main() {
   git('add', '-A');
   git('commit', '-qm', 'init');
 
-  const child = spawn(process.execPath, [SERVER, '--root', root, '--state', state, '--port', '0', '--no-open'], {
+  const child = spawn(process.execPath, [SERVER, '--root', root, '--state', state, '--port', '0', '--no-open', '--no-local-trust'], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let child2 = null;
@@ -180,6 +181,41 @@ async function main() {
     check('重啟後補送 commit', headFiles.includes('Story/A.md'), `${logText}\n${headFiles.join(', ')}`);
     const pendingAfter = JSON.parse(await fsp.readFile(path.join(state, 'pending.json'), 'utf8').catch(() => '[]'));
     check('補送後清單清空', !pendingAfter.some((x) => x.path === 'Story/A.md'), JSON.stringify(pendingAfter));
+
+    // ---- 多裝置：本機免配對、區網要配對碼、Host/Origin 防冒用 ----
+    const port2 = Number(await fsp.readFile(portFile, 'utf8'));
+    const base2 = `http://127.0.0.1:${port2}`;
+    check('本機免 token 可讀清單', (await fetch(base2 + '/api/tree')).status === 200);
+
+    const rawStatus = (headers) => new Promise((resolve, reject) => {
+      const req = httpMod.request(
+        { host: '127.0.0.1', port: port2, path: '/api/tree', method: 'GET', headers },
+        (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    check('偽造 Host 被拒', (await rawStatus({ Host: 'evil.example:4321' })) === 403);
+    check('偽造 Origin 被拒', (await rawStatus({ Origin: 'https://evil.example' })) === 403);
+    check('跨站請求被拒', (await rawStatus({ 'Sec-Fetch-Site': 'cross-site' })) === 403);
+
+    const pairCode = (log.match(/平板配對碼：(\d{6})/g) || []).pop()?.match(/(\d{6})/)?.[1];
+    const pairOnce = async (code) => {
+      const res = await fetch(base2 + '/api/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      return { status: res.status, data: await res.json().catch(() => ({})) };
+    };
+    const p1 = await pairOnce(pairCode);
+    const p2 = await pairOnce(pairCode);
+    check('同一組配對碼可給多台裝置', p1.status === 200 && p2.status === 200 && p1.data.token === p2.data.token, `${p1.status}/${p2.status}`);
+
+    const wrongCode = String((Number(pairCode) + 1) % 1_000_000).padStart(6, '0');
+    const wrongs = [];
+    for (let i = 0; i < 6; i++) wrongs.push((await pairOnce(wrongCode)).status);
+    check('連續錯誤後鎖住配對', wrongs[4] === 401 && wrongs[5] === 429, wrongs.join(','));
   } finally {
     child.kill();
     child2?.kill();

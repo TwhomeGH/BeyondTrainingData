@@ -56,6 +56,7 @@ const DEFAULT_CONFIG = {
   snapshotsPerFile: 40,
   git: true,
   autosaveMs: 900,
+  trustLocal: true,
 };
 
 // ---------------------------------------------------------------- 參數與設定
@@ -67,6 +68,7 @@ function parseArgs(argv) {
     if (a === '--help' || a === '-h') out.help = true;
     else if (a === '--no-git') out.git = false;
     else if (a === '--no-open') out.open = false;
+    else if (a === '--no-local-trust') out.localTrust = false;
     else if (a.startsWith('--')) {
       const key = a.slice(2);
       const val = argv[i + 1];
@@ -91,6 +93,7 @@ if (ARGS.help) {
   --snapshots <n>   每檔保留幾份快照（預設 40）
   --no-git          關閉 git 自動 commit
   --no-open         啟動後不自動開瀏覽器
+  --no-local-trust  連 127.0.0.1 也要求 token（預設本機免配對）
   --help`);
   process.exit(0);
 }
@@ -127,6 +130,7 @@ if (ARGS.idle) CONFIG.idleMinutes = Number(ARGS.idle);
 if (ARGS['max-age']) CONFIG.maxAgeMinutes = Number(ARGS['max-age']);
 if (ARGS.snapshots) CONFIG.snapshotsPerFile = Number(ARGS.snapshots);
 if (ARGS.git === false) CONFIG.git = false;
+if (ARGS.localTrust === false) CONFIG.trustLocal = false;
 
 const IDLE_MS = Math.max(1, CONFIG.idleMinutes) * 60_000;
 const MAX_AGE_MS = Math.max(CONFIG.idleMinutes, CONFIG.maxAgeMinutes) * 60_000;
@@ -744,7 +748,9 @@ const TOKEN = loadToken();
 let pairCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 let pairExpiresAt = Date.now() + 10 * 60_000;
 let pairAttempts = 0;
+let pairSuccesses = 0;
 const PAIR_MAX_ATTEMPTS = 5;
+const PAIR_MAX_SUCCESS = 8;
 const PAIR_TTL_MS = 10 * 60_000;
 
 function parseCookies(req) {
@@ -764,10 +770,74 @@ function authToken(req, url) {
   return parseCookies(req).sp_token || '';
 }
 
+function isLoopback(req) {
+  const a = req.socket.remoteAddress || '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+
 function isAuthed(req, url) {
+  // 同一台電腦不需要配對：反正本機程序本來就讀得到 token 檔。
+  if (CONFIG.trustLocal && isLoopback(req)) return true;
   const t = authToken(req, url);
   if (!t || t.length !== TOKEN.length) return false;
   return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(TOKEN));
+}
+
+/**
+ * Host / Origin 檢查：
+ * 本機免配對的前提是「別的網站不能冒充本機」。沒有這層，任何網頁都能
+ * fetch 127.0.0.1 讀寫你的稿（DNS rebinding / CSRF）。
+ */
+const ADVERTISED = { port: 0, ips: [] };
+
+function lanAddresses() {
+  const ips = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of list || []) {
+      if (ni.family === 'IPv4' && !ni.internal) ips.push(ni.address);
+    }
+  }
+  return ips;
+}
+
+function hostAllowed(hostHeader, port) {
+  if (!hostHeader || !port) return false;
+  const h = String(hostHeader).toLowerCase();
+  const wantPort = String(port);
+  let hostname;
+  if (h.startsWith('[')) {
+    const end = h.indexOf(']');
+    if (end === -1) return false;
+    hostname = h.slice(0, end + 1);
+    if (h.slice(end + 1) !== `:${wantPort}`) return false;
+  } else {
+    const i = h.lastIndexOf(':');
+    if (i === -1) return false;
+    if (h.slice(i + 1) !== wantPort) return false;
+    hostname = h.slice(0, i);
+  }
+  if (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]') return true;
+  if (hostname === os.hostname().toLowerCase()) return true;
+  return ADVERTISED.ips.includes(hostname);
+}
+
+function guardSameOrigin(req) {
+  const port = ADVERTISED.port || server.address()?.port;
+  if (!hostAllowed(req.headers.host, port)) throw new HttpError(403, 'Host 不在允許範圍');
+  // 瀏覽器一定會帶這個標頭；curl 之類的工具不會。
+  if (req.headers['sec-fetch-site'] === 'cross-site') {
+    throw new HttpError(403, '不允許跨站請求');
+  }
+  const origin = req.headers.origin;
+  if (origin) {
+    let u;
+    try {
+      u = new URL(origin);
+    } catch {
+      throw new HttpError(403, 'Origin 不合法');
+    }
+    if (!hostAllowed(u.host, port)) throw new HttpError(403, 'Origin 不在允許範圍');
+  }
 }
 
 // ------------------------------------------------------------------ HTTP 路由
@@ -810,17 +880,22 @@ async function handleApi(req, res, url) {
     if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
     if (pairAttempts >= PAIR_MAX_ATTEMPTS) throw new HttpError(429, '嘗試次數過多，請重新啟動伺服器');
     if (!pairCode || Date.now() > pairExpiresAt) {
-      throw new HttpError(401, '配對碼已過期，請重新啟動伺服器')
+      throw new HttpError(401, '配對碼已過期，請重新啟動伺服器');
     }
     const body = await readBody(req);
-    pairAttempts++;
-    if (String(body.code || '') !== pairCode) throw new HttpError(401, '配對碼錯誤');
-    pairCode = null;
+    if (String(body.code || '') !== pairCode) {
+      pairAttempts++; // 只有失敗才累計，成功配對不會把額度用完
+      throw new HttpError(401, '配對碼錯誤');
+    }
+    if (pairSuccesses >= PAIR_MAX_SUCCESS) {
+      throw new HttpError(429, '已達裝置數上限，請重新啟動伺服器');
+    }
+    pairSuccesses++;
     res.setHeader(
       'Set-Cookie',
       `sp_token=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
     );
-    return json(res, 200, { token: TOKEN });
+    return json(res, 200, { token: TOKEN, devices: pairSuccesses });
   }
 
   if (!isAuthed(req, url)) throw new HttpError(401, '需要配對');
@@ -1084,6 +1159,7 @@ const server = http.createServer(async (req, res) => {
   );
 
   try {
+    guardSameOrigin(req);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
 
     if (url.pathname === '/media') {
@@ -1184,22 +1260,24 @@ async function start() {
   if (reused) return;
   if (!port) port = await listenOn(0);
 
+  ADVERTISED.port = port;
+  ADVERTISED.ips = lanAddresses();
   fssync.writeFileSync(PORT_FILE, String(port), 'utf8');
 
   const urls = lanUrls(port);
-  const direct = `http://127.0.0.1:${port}/?k=${TOKEN}`;
+  const local = `http://127.0.0.1:${port}/`;
   console.log('');
   console.log('  StoryPad 已啟動');
-  console.log(`  本機   ${direct}`);
+  console.log(`  電腦   ${local}  （免配對）`);
   for (const u of urls) console.log(`  平板   ${u}`);
   console.log('');
-  console.log(`  平板配對碼：${pairCode}（${Math.round(PAIR_TTL_MS / 60000)} 分鐘內有效）`);
-  console.log(`  （開啟上面的平板網址，輸入配對碼即可；10 分鐘內有效，用過即失效）`);
+  console.log(`  平板配對碼：${pairCode}（${Math.round(PAIR_TTL_MS / 60000)} 分鐘內有效，可給多台裝置）`);
+  console.log('  （平板開啟上面的網址，輸入配對碼；PC 直接開「電腦」那一行即可）');
   console.log(`  自動 commit：${gitState.enabled ? `閒置 ${CONFIG.idleMinutes} 分／上限 ${CONFIG.maxAgeMinutes} 分` : '停用'}`);
   console.log('  Ctrl+C 結束');
   console.log('');
 
-  if (ARGS.open !== false) openBrowser(direct);
+  if (ARGS.open !== false) openBrowser(local);
 
   if (resumed) flushDue({ force: true }).catch(() => {});
 }

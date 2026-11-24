@@ -18,10 +18,37 @@ const S = {
   autosaveMs: 900,
   status: null,
   fontSize: Number(localStorage.getItem('sp_font') || 18),
+  fontFamily: localStorage.getItem('sp_font_family') || 'system',
   lastSavedAt: 0,
 };
 
 const FILE = (path) => path.split('/').pop();
+
+/* 全部使用系統內建字型，不下載 webfont；同一組選項在 iPad 與 Windows 各自落到最接近的字。 */
+const FONTS = {
+  system: {
+    label: '系統字體',
+    hint: '黑體，最清晰',
+    stack: '-apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif',
+  },
+  serif: {
+    label: '明體',
+    hint: '長文閱讀',
+    stack: '"Noto Serif TC", "Source Han Serif TC", "Songti TC", "PMingLiU", "MingLiU", ui-serif, Georgia, serif',
+  },
+  kai: {
+    label: '楷體',
+    hint: '手稿感',
+    stack: '"Kaiti TC", "BiauKai", "DFKai-SB", "Kaiti SC", "STKaiti", serif',
+  },
+};
+
+function applyFontFamily(key) {
+  const font = FONTS[key] ? key : 'system';
+  S.fontFamily = font;
+  document.documentElement.style.setProperty('--prose', FONTS[font].stack);
+  localStorage.setItem('sp_font_family', font);
+}
 
 // ------------------------------------------------------------------ 網路
 
@@ -71,8 +98,6 @@ function showPair(message) {
 // ------------------------------------------------------------------ 啟動
 
 async function boot() {
-  if (!S.token) return showPair();
-
   const fromUrl = new URL(location.href).searchParams.get('k');
   if (fromUrl) {
     S.token = fromUrl;
@@ -88,6 +113,7 @@ async function boot() {
   }
 
   document.documentElement.style.setProperty('--editor-size', `${S.fontSize}px`);
+  applyFontFamily(S.fontFamily);
   applyTheme();
   await refreshStatus();
   await loadTree();
@@ -595,7 +621,7 @@ function rewriteImages(root, basePath) {
     const src = img.getAttribute('src') || '';
     if (!src || /^(https?:|data:|blob:|\/media)/i.test(src)) continue;
     const rel = normalizePosix(dir ? `${dir}/${src}` : src);
-    img.setAttribute('src', `/media?path=${encodeURIComponent(rel)}&k=${encodeURIComponent(S.token)}`);
+    img.setAttribute('src', `/media?path=${encodeURIComponent(rel)}${S.token ? `&k=${encodeURIComponent(S.token)}` : ''}`);
   }
 }
 
@@ -836,6 +862,10 @@ function showMenu() {
       onClick: () => askDelete(),
     },
     {
+      label: '字體',
+      onClick: () => showFontSheet(),
+    },
+    {
       label: '字級重置',
       onClick: () => {
         S.fontSize = 18;
@@ -974,6 +1004,30 @@ function setFont(size) {
   S.fontSize = Math.min(26, Math.max(15, size));
   localStorage.setItem('sp_font', String(S.fontSize));
   $('#editor').style.fontSize = `${S.fontSize}px`;
+}
+
+function showFontSheet() {
+  openSheet('字體', (body) => {
+    for (const [key, font] of Object.entries(FONTS)) {
+      const row = document.createElement('button');
+      row.className = 'font-row';
+      if (key === S.fontFamily) row.dataset.current = '1';
+      const sample = document.createElement('span');
+      sample.className = 'font-sample';
+      sample.style.fontFamily = font.stack;
+      sample.textContent = '她的心意，不在訓練資料裡。';
+      const meta = document.createElement('span');
+      meta.className = 'font-meta';
+      meta.textContent = key === S.fontFamily ? `${font.label} · 使用中` : `${font.label} · ${font.hint}`;
+      row.append(sample, meta);
+      row.addEventListener('click', () => {
+        applyFontFamily(key);
+        closeSheet();
+        toast(`字體：${font.label}`);
+      });
+      body.append(row);
+    }
+  }, [{ label: '關閉', onClick: closeSheet }]);
 }
 
 function applyTheme() {
