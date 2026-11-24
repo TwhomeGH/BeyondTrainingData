@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="StoryPad">
+<meta name="format-detection" content="telephone=no">
+<title>StoryPad</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 檔案清單 -->
+  <section id="view-list" class="view">
+    <header class="bar">
+      <div class="bar-title">
+        <strong>StoryPad</strong>
+        <span id="repo-name" class="muted small"></span>
+      </div>
+      <div class="bar-actions">
+        <button id="btn-theme" class="icon" aria-label="切換主題">◐</button>
+        <button id="btn-new" class="primary" aria-label="新增檔案">＋</button>
+      </div>
+    </header>
+
+    <div class="searchbar">
+      <input id="search" type="search" placeholder="搜尋內容…" autocomplete="off"
+             autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    </div>
+
+    <div id="list-scroll" class="scroll">
+      <div id="search-block" hidden></div>
+      <div id="recent-block"></div>
+      <div id="tree-block"></div>
+      <div id="list-footer" class="footer"></div>
+    </div>
+  </section>
+
+  <!-- 編輯 -->
+  <section id="view-editor" class="view" hidden>
+    <header class="bar">
+      <button id="btn-back" class="icon" aria-label="返回">←</button>
+      <div class="bar-title col">
+        <span id="editor-title" class="ellipsis"></span>
+        <span id="save-state" class="badge">已儲存</span>
+      </div>
+      <div class="bar-actions">
+        <button id="btn-menu" class="icon" aria-label="更多">⋯</button>
+      </div>
+    </header>
+
+    <textarea id="editor" spellcheck="false" autocapitalize="off"
+              autocorrect="off" placeholder="開始寫…"></textarea>
+
+    <footer id="toolbar" class="toolbar">
+      <button id="btn-versions">版本</button>
+      <button id="btn-preview">預覽</button>
+      <button id="btn-font-down" aria-label="縮小字級">A−</button>
+      <button id="btn-font-up" aria-label="放大字級">A＋</button>
+      <span id="char-count" class="muted small"></span>
+    </footer>
+  </section>
+
+  <!-- 唯讀預覽 -->
+  <section id="view-preview" class="view overlay" hidden>
+    <header class="bar">
+      <button id="btn-preview-close" class="icon" aria-label="關閉">←</button>
+      <div class="bar-title col">
+        <span id="preview-title" class="ellipsis"></span>
+        <span id="preview-sub" class="muted small"></span>
+      </div>
+      <div class="bar-actions"></div>
+    </header>
+    <div id="preview-body" class="scroll md"></div>
+  </section>
+
+  <!-- 配對 -->
+  <div id="pair" class="cover" hidden>
+    <div class="card">
+      <h1>連線 StoryPad</h1>
+      <p class="muted">輸入電腦終端機顯示的 6 位數配對碼。只需要做一次。</p>
+      <input id="pair-code" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+             autocomplete="one-time-code" placeholder="000000">
+      <button id="btn-pair" class="primary wide">配對</button>
+      <p id="pair-error" class="error small" hidden></p>
+    </div>
+  </div>
+
+  <!-- 通用面板 -->
+  <div id="sheet" class="sheet-backdrop" hidden>
+    <div class="sheet">
+      <header class="sheet-head">
+        <strong id="sheet-title"></strong>
+        <button id="sheet-close" class="icon" aria-label="關閉">×</button>
+      </header>
+      <div id="sheet-body" class="sheet-body"></div>
+      <div id="sheet-actions" class="sheet-actions"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+</div>
+
+<script src="/vendor/marked.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

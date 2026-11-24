@@ -1,0 +1,12 @@
+# StoryPad runtime state (token, snapshots, git temp index, autocommit log)
+Tools/StoryPad/.state/
+
+# Build output from changelogkit export
+_site/
+
+# Editor / OS noise
+node_modules/
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini

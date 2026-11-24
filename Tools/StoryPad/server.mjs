@@ -1,0 +1,1143 @@
+#!/usr/bin/env node
+/**
+ * StoryPad — 平板用的 Markdown 編輯伺服器。
+ *
+ * 設計原則：
+ *  1. 檔案是唯一真實來源；本工具只寫 .md，不引入資料庫。
+ *  2. 磁碟寫入採「暫存檔 + rename」，任何中斷都不會留下半個檔案。
+ *  3. 自動 commit 只替換指定路徑的 tree entry，絕不動使用者的 index，
+ *     因此不會夾帶別人已 stage 的內容，也不會掃到未追蹤的檔案。
+ *  4. 每次儲存另存一份本機快照，與 git 解耦；git 壞掉時仍能還原。
+ *
+ * 用法：
+ *   node Tools/StoryPad/server.mjs [--port 4321] [--root <repo>] [--no-git]
+ */
+
+import http from 'node:http';
+import fssync from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const APP = 'storypad';
+const VERSION = '0.1.0';
+const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.join(TOOL_DIR, 'public');
+const TEMPLATE_DIR = path.join(TOOL_DIR, 'templates');
+
+/** 可被編輯／瀏覽的內容目錄。不在這份清單裡的路徑一律拒絕。 */
+const CONTENT_DIRS = [
+  'Story',
+  'Characters',
+  'Planning',
+  'Docs',
+  'Worldbuilding',
+  'Scripts',
+  'Storyboards',
+  'Research',
+  'Assets',
+  'Audio',
+  'Production',
+  'Experiments',
+  'Releases',
+  'Archive',
+];
+/** 可作為 <img src> 被讀取的目錄（唯讀）。 */
+const MEDIA_DIRS = new Set(['Images', 'Characters', 'Assets', 'Storyboards', 'Releases']);
+const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif']);
+
+const DEFAULT_CONFIG = {
+  port: 4321,
+  idleMinutes: 15,
+  maxAgeMinutes: 120,
+  snapshotsPerFile: 40,
+  git: true,
+  autosaveMs: 900,
+};
+
+// ---------------------------------------------------------------- 參數與設定
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--help' || a === '-h') out.help = true;
+    else if (a === '--no-git') out.git = false;
+    else if (a === '--no-open') out.open = false;
+    else if (a.startsWith('--')) {
+      const key = a.slice(2);
+      const val = argv[i + 1];
+      if (val === undefined || val.startsWith('--')) out[key] = true;
+      else { out[key] = val; i++; }
+    }
+  }
+  return out;
+}
+
+const ARGS = parseArgs(process.argv.slice(2));
+if (ARGS.help) {
+  console.log(`StoryPad ${VERSION}
+
+  node server.mjs [選項]
+
+  --port <n>        慣用埠（預設 4321，被占用時往上找 9 個再交給系統）
+  --root <path>     內容根目錄（預設是此工具的上兩層）
+  --state <path>    執行期狀態目錄（預設 Tools/StoryPad/.state）
+  --idle <min>      檔案停止編輯幾分鐘後 commit（預設 15）
+  --max-age <min>   最長多久一定 commit 一次（預設 120）
+  --snapshots <n>   每檔保留幾份快照（預設 40）
+  --no-git          關閉 git 自動 commit
+  --no-open         啟動後不自動開瀏覽器
+  --help`);
+  process.exit(0);
+}
+
+const ROOT = path.resolve(
+  typeof ARGS.root === 'string' ? ARGS.root : path.join(TOOL_DIR, '..', '..'),
+);
+
+// 執行期狀態（token、快照、回收區、git 暫存 index）預設放在工具目錄下，
+// 可用 --state 指到別處；測試與多實例都靠這個開關避免互相污染。
+const STATE_DIR = path.resolve(
+  typeof ARGS.state === 'string' ? ARGS.state : path.join(TOOL_DIR, '.state'),
+);
+const SNAP_DIR = path.join(STATE_DIR, 'snap');
+const TRASH_DIR = path.join(STATE_DIR, 'trash');
+const TOKEN_FILE = path.join(STATE_DIR, 'token');
+const PORT_FILE = path.join(STATE_DIR, 'port');
+const CONFIG_FILE = path.join(STATE_DIR, 'config.json');
+const LOG_FILE = path.join(STATE_DIR, 'autocommit.log');
+const GIT_INDEX = path.join(STATE_DIR, 'git-index');
+
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fssync.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+const CONFIG = { ...DEFAULT_CONFIG, ...readJson(CONFIG_FILE, {}) };
+if (ARGS.port) CONFIG.port = Number(ARGS.port);
+if (ARGS.idle) CONFIG.idleMinutes = Number(ARGS.idle);
+if (ARGS['max-age']) CONFIG.maxAgeMinutes = Number(ARGS['max-age']);
+if (ARGS.snapshots) CONFIG.snapshotsPerFile = Number(ARGS.snapshots);
+if (ARGS.git === false) CONFIG.git = false;
+
+const IDLE_MS = Math.max(1, CONFIG.idleMinutes) * 60_000;
+const MAX_AGE_MS = Math.max(CONFIG.idleMinutes, CONFIG.maxAgeMinutes) * 60_000;
+const SNAPSHOTS_PER_FILE = Math.max(1, CONFIG.snapshotsPerFile);
+
+fssync.mkdirSync(STATE_DIR, { recursive: true });
+fssync.mkdirSync(SNAP_DIR, { recursive: true });
+fssync.mkdirSync(TRASH_DIR, { recursive: true });
+
+// -------------------------------------------------------------------- 小工具
+
+class HttpError extends Error {
+  constructor(status, message, extra) {
+    super(message);
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex');
+const nowStamp = (d = new Date()) =>
+  `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}` +
+  `-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+
+function json(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function fail(res, err) {
+  const status = err instanceof HttpError ? err.status : 500;
+  if (status >= 500) console.error('[storypad]', err);
+  json(res, status, { error: err.message || 'internal error', ...(err.extra || {}) });
+}
+
+function readBody(req, limit = 8 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new HttpError(413, '內容過大'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new HttpError(400, 'JSON 格式錯誤'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+// ---------------------------------------------------------------- 路徑安全
+
+const ILLEGAL_CHARS = /[<>:"|?*\u0000-\u001f]/;
+const RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/** 驗證單一檔名片段；Windows 的規則比 POSIX 嚴，這裡一次擋掉。 */
+function assertSafeSegment(seg) {
+  if (!seg || seg === '.' || seg === '..') throw new HttpError(400, '檔名不可為空');
+  if (ILLEGAL_CHARS.test(seg)) throw new HttpError(400, `檔名含不合法字元：${seg}`);
+  if (/[. ]$/.test(seg)) throw new HttpError(400, '檔名結尾不可為空白或句點');
+  if (RESERVED_NAMES.test(seg)) throw new HttpError(400, `這是 Windows 保留名稱：${seg}`);
+}
+
+/**
+ * 把 API 傳來的相對路徑解析成絕對路徑，並確認它落在允許的內容目錄內。
+ * 任何 `..` 或跳出 ROOT 的結果都直接拒絕。
+ */
+function resolveDoc(rel, { mustEndMd = true } = {}) {
+  if (typeof rel !== 'string' || !rel.trim()) throw new HttpError(400, '缺少 path 參數');
+  const norm = rel.replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC');
+  if (norm.includes('\u0000')) throw new HttpError(400, '路徑含非法字元');
+
+  const segments = norm.split('/');
+  segments.forEach(assertSafeSegment);
+
+  const abs = path.resolve(ROOT, norm);
+  const back = path.relative(ROOT, abs);
+  if (!back || back.startsWith('..') || path.isAbsolute(back)) {
+    throw new HttpError(403, '路徑超出專案範圍');
+  }
+  if (mustEndMd && !norm.toLowerCase().endsWith('.md')) {
+    throw new HttpError(403, '只允許 Markdown 檔案');
+  }
+  const top = segments[0];
+  const isRootMd = segments.length === 1;
+  if (!isRootMd && !CONTENT_DIRS.includes(top)) {
+    throw new HttpError(403, `不允許存取此目錄：${top}`);
+  }
+  if (abs.length > 240) throw new HttpError(400, '路徑過長（Windows 上限約 260 字元）');
+  return { abs, norm };
+}
+
+function resolveMedia(rel) {
+  const norm = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC');
+  const segments = norm.split('/');
+  segments.forEach(assertSafeSegment);
+  if (!MEDIA_DIRS.has(segments[0])) throw new HttpError(403, '不允許讀取此目錄的媒體');
+  const ext = path.extname(norm).toLowerCase();
+  if (!MEDIA_EXT.has(ext)) throw new HttpError(403, '不支援的媒體格式');
+  const abs = path.resolve(ROOT, norm);
+  const back = path.relative(ROOT, abs);
+  if (!back || back.startsWith('..') || path.isAbsolute(back)) {
+    throw new HttpError(403, '路徑超出專案範圍');
+  }
+  return { abs, norm };
+}
+
+// ------------------------------------------------------------------ 檔案 I/O
+
+/** 讀取 md：一律以 LF 呈現，BOM 去除。 */
+async function readDoc(abs) {
+  const raw = await fsp.readFile(abs);
+  let text = raw.toString('utf8');
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  const hadCrlf = text.includes('\r\n');
+  text = text.replace(/\r\n/g, '\n');
+  return { text, hadCrlf, size: raw.length };
+}
+
+/** 原子寫入：同目錄暫存檔 → fsync → rename。 */
+async function atomicWrite(abs, text) {
+  const dir = path.dirname(abs);
+  await fsp.mkdir(dir, { recursive: true });
+  const tmp = path.join(dir, `.${path.basename(abs)}.${process.pid}.${Date.now()}.tmp`);
+  const fh = await fsp.open(tmp, 'w');
+  try {
+    await fh.writeFile(Buffer.from(text, 'utf8'));
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+  await fsp.rename(tmp, abs);
+}
+
+async function exists(p) {
+  try {
+    await fsp.stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// -------------------------------------------------------------------- 快照
+
+function snapDirFor(norm) {
+  return path.join(SNAP_DIR, sha1(norm).slice(0, 16));
+}
+
+function parseSnapName(name) {
+  const m = /^(\d{8})-(\d{6})-([0-9a-f]{8})\.md$/.exec(name);
+  if (!m) return null;
+  const [, d, t, hash] = m;
+  const ts = new Date(
+    Number(d.slice(0, 4)), Number(d.slice(4, 6)) - 1, Number(d.slice(6, 8)),
+    Number(t.slice(0, 2)), Number(t.slice(2, 4)), Number(t.slice(4, 6)),
+  );
+  return { file: name, ts: ts.getTime(), hash };
+}
+
+/** 每次儲存後留一份快照；內容相同則不重複寫入。 */
+async function writeSnapshot(norm, text) {
+  const dir = snapDirFor(norm);
+  await fsp.mkdir(dir, { recursive: true });
+  const hash = sha256(Buffer.from(text, 'utf8'));
+  const hash8 = hash.slice(0, 8);
+  const entries = (await fsp.readdir(dir).catch(() => []))
+    .map(parseSnapName)
+    .filter(Boolean)
+    .sort((a, b) => b.ts - a.ts);
+  if (entries[0]?.hash === hash8) return null;
+
+  const file = `${nowStamp()}-${hash8}.md`;
+  await fsp.writeFile(path.join(dir, file), text, 'utf8');
+  const all = [{ file, ts: Date.now(), hash: hash8 }, ...entries];
+  for (const old of all.slice(SNAPSHOTS_PER_FILE)) {
+    await fsp.rm(path.join(dir, old.file), { force: true }).catch(() => {});
+  }
+  return file;
+}
+
+async function listSnapshots(norm) {
+  const dir = snapDirFor(norm);
+  const names = await fsp.readdir(dir).catch(() => []);
+  const out = [];
+  for (const name of names) {
+    const meta = parseSnapName(name);
+    if (!meta) continue;
+    const st = await fsp.stat(path.join(dir, name)).catch(() => null);
+    if (!st) continue;
+    const text = await fsp.readFile(path.join(dir, name), 'utf8').catch(() => '');
+    out.push({
+      file: meta.file,
+      ts: meta.ts,
+      size: st.size,
+      chars: [...text].length,
+      lines: text ? text.split('\n').length : 0,
+      hash: meta.hash,
+    });
+  }
+  return out.sort((a, b) => b.ts - a.ts);
+}
+
+// ---------------------------------------------------------------------- Git
+
+const gitState = { enabled: false, branch: null, reason: '' };
+
+function gitEnv(extra = {}) {
+  return { ...process.env, GIT_TERMINAL_PROMPT: '0', ...extra };
+}
+
+function git(args, { env, input } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', args, {
+      cwd: ROOT,
+      env: gitEnv(env),
+      windowsHide: true,
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (err += d));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve(out.trim());
+      else reject(Object.assign(new Error(err.trim() || `git ${args[0]} 失敗 (${code})`), { code, stderr: err }));
+    });
+    if (input !== undefined) {
+      child.stdin.end(input);
+    }
+  });
+}
+
+const gitTry = (args, opts) => git(args, opts).catch(() => null);
+
+async function hashBlob(text) {
+  return git(['hash-object', '-w', '--stdin'], { input: Buffer.from(text, 'utf8') });
+}
+
+function repoBusyReason() {
+  const g = path.join(ROOT, '.git');
+  const checks = [
+    ['MERGE_HEAD', 'merge 進行中'],
+    ['rebase-merge', 'rebase 進行中'],
+    ['rebase-apply', 'rebase 進行中'],
+    ['CHERRY_PICK_HEAD', 'cherry-pick 進行中'],
+    ['REVERT_HEAD', 'revert 進行中'],
+    ['index.lock', '有其他 git 指令正在執行'],
+  ];
+  for (const [name, why] of checks) if (fssync.existsSync(path.join(g, name))) return why;
+  return null;
+}
+
+async function initGit() {
+  if (!CONFIG.git) {
+    gitState.reason = '已用 --no-git 關閉';
+    return;
+  }
+  if (!fssync.existsSync(path.join(ROOT, '.git'))) {
+    gitState.reason = '這個目錄不是 git repo';
+    return;
+  }
+  const branch = await gitTry(['symbolic-ref', '--short', 'HEAD']);
+  if (!branch) {
+    gitState.reason = 'HEAD 未指向分支（可能是 detached HEAD 或尚無 commit）';
+    return;
+  }
+  const head = await gitTry(['rev-parse', 'HEAD']);
+  if (!head) {
+    gitState.reason = 'repo 尚無第一個 commit';
+    return;
+  }
+  gitState.enabled = true;
+  gitState.branch = branch;
+}
+
+let gitChain = Promise.resolve();
+/** 所有 git 寫入序列化，避免兩個 commit 交錯。 */
+function withGitLock(fn) {
+  const run = gitChain.then(fn, fn);
+  gitChain = run.catch(() => {});
+  return run;
+}
+
+async function logCommit(line) {
+  await fsp.appendFile(LOG_FILE, `${new Date().toISOString()} ${line}\n`, 'utf8').catch(() => {});
+}
+
+/**
+ * 以「只改這些路徑」的方式建立 commit：
+ * 用私有 index 從 HEAD 的 tree 出發，不讀寫使用者的 .git/index。
+ *
+ * @param {Array<{op:'set',path:string,blob:string}|{op:'remove',path:string}>} ops
+ * @param {string} message
+ */
+async function commitOps(ops, message) {
+  const branch = await git(['symbolic-ref', '--short', 'HEAD']);
+  const head = await git(['rev-parse', 'HEAD']);
+  const env = { GIT_INDEX_FILE: GIT_INDEX };
+  const gitIdx = (args) => git(args, { env });
+
+  if (fssync.existsSync(GIT_INDEX)) await fsp.rm(GIT_INDEX, { force: true });
+  await gitIdx(['read-tree', 'HEAD']);
+  for (const op of ops) {
+    if (op.op === 'set') {
+      await gitIdx(['update-index', '--add', '--cacheinfo', '100644', op.blob, op.path]);
+    } else {
+      // 只有在 HEAD 裡真的存在時才移除，否則「新增後改名」會留下無效操作。
+      const present = await gitTry(['cat-file', '-e', `HEAD:${op.path}`]);
+      if (present !== null) await gitIdx(['update-index', '--force-remove', '--', op.path]);
+    }
+  }
+  const tree = await gitIdx(['write-tree']);
+  const headTree = await git(['rev-parse', 'HEAD^{tree}']);
+  if (tree === headTree) return { skipped: true };
+
+  const firstLines = ops.map((o) => (o.op === 'set' ? `M ${o.path}` : `D ${o.path}`));
+  const commit = await git([
+    'commit-tree', tree, '-p', head, '-m', message,
+    '-m', `StoryPad 自動記錄\n\n${firstLines.join('\n')}`,
+  ]);
+  // CAS：若 HEAD 在我們讀取後被別人推進，這裡會失敗，之後重試即可。
+  await git(['update-ref', `refs/heads/${branch}`, commit, head]);
+  await logCommit(`commit ${commit.slice(0, 10)} ${firstLines.join(' ')}`);
+  return { commit };
+}
+
+// ------------------------------------------------------- 待 commit 的變更佇列
+
+/** path -> { op, blob, dirtySince, dueAt, timer } */
+const dirty = new Map();
+let shuttingDown = false;
+
+function scheduleFlush(entry, delay) {
+  clearTimeout(entry.timer);
+  entry.timer = setTimeout(() => {
+    flushDue().catch((err) => console.error('[storypad] flush 失敗:', err.message));
+  }, Math.max(250, delay));
+}
+
+function markDirty(norm, op, blob) {
+  if (!gitState.enabled || shuttingDown) return;
+  const now = Date.now();
+  const entry = dirty.get(norm) || { dirtySince: now };
+  entry.op = op;
+  entry.blob = blob;
+  const idleDeadline = now + IDLE_MS;
+  const ageDeadline = entry.dirtySince + MAX_AGE_MS;
+  entry.dueAt = Math.min(idleDeadline, ageDeadline);
+  scheduleFlush(entry, entry.dueAt - now);
+  dirty.set(norm, entry);
+}
+
+async function flushDue({ force = false } = {}) {
+  if (!gitState.enabled || !dirty.size) return { committed: [], skipped: 'empty' };
+  const now = Date.now();
+  const due = [...dirty.entries()].filter(([, e]) => force || e.dueAt <= now + 50);
+  if (!due.length) return { committed: [], skipped: 'not due' };
+
+  const busy = repoBusyReason();
+  if (busy) {
+    for (const [, e] of due) {
+      e.dueAt = now + 5 * 60_000;
+      scheduleFlush(e, 5 * 60_000);
+    }
+    await logCommit(`defer (${busy}) ${due.map(([p]) => p).join(' ')}`);
+    return { committed: [], deferred: busy };
+  }
+
+  for (const [, e] of due) clearTimeout(e.timer);
+
+  try {
+    const result = await withGitLock(async () => {
+      // 進入鎖後重新讀取最新內容：等待鎖的期間可能又存了同一檔案。
+      const snapshot = [];
+      for (const [p] of due) {
+        const e = dirty.get(p);
+        if (e) snapshot.push([p, e]);
+      }
+      if (!snapshot.length) return { snapshot: [], skipped: 'empty' };
+
+      const ops = snapshot.map(([p, e]) =>
+        e.op === 'remove' ? { op: 'remove', path: p } : { op: 'set', path: p, blob: e.blob },
+      );
+      const sets = ops.filter((o) => o.op === 'set');
+      const subject =
+        ops.length === 1
+          ? `${sets.length ? 'update' : 'remove'} ${ops[0].path}`
+          : `${ops.length} files`;
+      const committed = await commitOps(ops, `content: ${subject}`);
+      return { snapshot, ...committed };
+    });
+
+    // 只移除「已提交的那個版本」；期間又改過的留在佇列裡繼續等。
+    for (const [p, e] of result.snapshot || []) {
+      const cur = dirty.get(p);
+      if (cur && cur.blob === e.blob && cur.op === e.op) dirty.delete(p);
+    }
+    return { committed: (result.snapshot || []).map(([p]) => p), ...result };
+  } catch (err) {
+    for (const [, e] of due) {
+      e.dueAt = Date.now() + 5 * 60_000;
+      scheduleFlush(e, 5 * 60_000);
+    }
+    await logCommit(`error ${err.message}`);
+    console.error('[storypad] commit 失敗，5 分鐘後重試:', err.message);
+    return { committed: [], error: err.message };
+  }
+}
+
+function commitStatus() {
+  const now = Date.now();
+  return [...dirty.entries()].map(([p, e]) => ({
+    path: p,
+    dueAt: e.dueAt,
+    minutesLeft: Math.max(0, Math.ceil((e.dueAt - now) / 60_000)),
+  }));
+}
+
+// ------------------------------------------------------------------- 內容樹
+
+async function walkMarkdown(absDir, relDir, depth, out) {
+  if (depth > 4) return;
+  let entries;
+  try {
+    entries = await fsp.readdir(absDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const ent of entries) {
+    if (ent.name.startsWith('.')) continue;
+    const abs = path.join(absDir, ent.name);
+    const rel = `${relDir}/${ent.name}`;
+    if (ent.isDirectory()) {
+      await walkMarkdown(abs, rel, depth + 1, out);
+    } else if (ent.isFile() && ent.name.toLowerCase().endsWith('.md')) {
+      const st = await fsp.stat(abs).catch(() => null);
+      if (!st) continue;
+      out.push({ path: rel, size: st.size, mtime: st.mtimeMs });
+    }
+  }
+}
+
+async function buildTree() {
+  const dirs = [];
+  for (const name of CONTENT_DIRS) {
+    const abs = path.join(ROOT, name);
+    const st = await fsp.stat(abs).catch(() => null);
+    if (!st?.isDirectory()) continue;
+    const files = [];
+    await walkMarkdown(abs, name, 0, files);
+    dirs.push({ name, files, count: files.length });
+  }
+  let rootFiles = [];
+  try {
+    const entries = await fsp.readdir(ROOT, { withFileTypes: true });
+    for (const ent of entries) {
+      if (!ent.isFile() || !ent.name.toLowerCase().endsWith('.md')) continue;
+      const st = await fsp.stat(path.join(ROOT, ent.name)).catch(() => null);
+      if (st) rootFiles.push({ path: ent.name, size: st.size, mtime: st.mtimeMs });
+    }
+  } catch {}
+  rootFiles = rootFiles.sort((a, b) => a.path.localeCompare(b.path));
+  return { dirs, rootFiles };
+}
+
+async function searchDocs(query) {
+  const q = query.toLowerCase();
+  const results = [];
+  const scan = async (absDir, relDir, depth) => {
+    if (depth > 4 || results.length >= 80) return;
+    let entries;
+    try {
+      entries = await fsp.readdir(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (results.length >= 80) return;
+      if (ent.name.startsWith('.')) continue;
+      const abs = path.join(absDir, ent.name);
+      const rel = `${relDir}/${ent.name}`;
+      if (ent.isDirectory()) await scan(abs, rel, depth + 1);
+      else if (ent.name.toLowerCase().endsWith('.md')) {
+        const st = await fsp.stat(abs).catch(() => null);
+        if (!st || st.size > 2_000_000) continue;
+        const text = await fsp.readFile(abs, 'utf8').catch(() => '');
+        const lines = text.split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].toLowerCase().includes(q)) {
+            results.push({ path: rel, line: i + 1, text: lines[i].trim().slice(0, 160) });
+            if (results.length >= 80) return;
+          }
+        }
+      }
+    }
+  };
+  for (const name of CONTENT_DIRS) {
+    await scan(path.join(ROOT, name), name, 0);
+  }
+  try {
+    const entries = await fsp.readdir(ROOT, { withFileTypes: true });
+    for (const ent of entries) {
+      if (!ent.isFile() || !ent.name.toLowerCase().endsWith('.md')) continue;
+      const text = await fsp.readFile(path.join(ROOT, ent.name), 'utf8').catch(() => '');
+      text.split('\n').forEach((line, i) => {
+        if (line.toLowerCase().includes(q) && results.length < 80) {
+          results.push({ path: ent.name, line: i + 1, text: line.trim().slice(0, 160) });
+        }
+      });
+    }
+  } catch {}
+  return results;
+}
+
+// --------------------------------------------------------------------- 認證
+
+function loadToken() {
+  try {
+    const t = fssync.readFileSync(TOKEN_FILE, 'utf8').trim();
+    if (/^[0-9a-f]{64}$/.test(t)) return t;
+  } catch {}
+  const t = crypto.randomBytes(32).toString('hex');
+  fssync.mkdirSync(STATE_DIR, { recursive: true });
+  fssync.writeFileSync(TOKEN_FILE, t + '\n', { mode: 0o600 });
+  return t;
+}
+
+const TOKEN = loadToken();
+let pairCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+let pairAttempts = 0;
+const PAIR_MAX_ATTEMPTS = 5;
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function authToken(req, url) {
+  const header = req.headers['x-storypad-token'];
+  if (typeof header === 'string' && header) return header;
+  const q = url.searchParams.get('k');
+  if (q) return q;
+  return parseCookies(req).sp_token || '';
+}
+
+function isAuthed(req, url) {
+  const t = authToken(req, url);
+  if (!t || t.length !== TOKEN.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(TOKEN));
+}
+
+// ------------------------------------------------------------------ HTTP 路由
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.avif': 'image/avif',
+  '.json': 'application/json; charset=utf-8',
+};
+
+async function serveStatic(res, rel) {
+  const abs = path.join(PUBLIC_DIR, rel);
+  const back = path.relative(PUBLIC_DIR, abs);
+  if (back.startsWith('..') || path.isAbsolute(back)) throw new HttpError(403, 'forbidden');
+  const data = await fsp.readFile(abs).catch(() => null);
+  if (!data) throw new HttpError(404, 'not found');
+  res.writeHead(200, {
+    'Content-Type': MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream',
+    'Cache-Control': 'no-cache',
+  });
+  res.end(data);
+}
+
+async function handleApi(req, res, url) {
+  const { pathname } = url;
+
+  if (pathname === '/api/health') {
+    return json(res, 200, { app: APP, version: VERSION, pid: process.pid, startedAt: STARTED_AT });
+  }
+
+  if (pathname === '/api/pair') {
+    if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
+    if (pairAttempts >= PAIR_MAX_ATTEMPTS) throw new HttpError(429, '嘗試次數過多，請重新啟動伺服器');
+    const body = await readBody(req);
+    pairAttempts++;
+    if (String(body.code || '') !== pairCode) throw new HttpError(401, '配對碼錯誤');
+    pairCode = null;
+    res.setHeader(
+      'Set-Cookie',
+      `sp_token=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+    );
+    return json(res, 200, { token: TOKEN });
+  }
+
+  if (!isAuthed(req, url)) throw new HttpError(401, '需要配對');
+
+  // 寫入類操作先處理，避免與同路徑的 GET 分支互相擋住。
+  if (pathname === '/api/file' && req.method === 'PUT') {
+    const body = await readBody(req);
+    return json(res, 200, await saveDoc(body.path, body.content, body.baseHash));
+  }
+  if (pathname === '/api/file' && req.method === 'POST') {
+    const body = await readBody(req);
+    return json(res, 201, await createDoc(body.path, body.content));
+  }
+  if (pathname === '/api/file' && req.method === 'DELETE') {
+    return json(res, 200, await deleteDoc(url.searchParams.get('path'), url.searchParams.get('ack') === '1'));
+  }
+  if (pathname === '/api/rename' && req.method === 'POST') {
+    const body = await readBody(req);
+    return json(res, 200, await renameDoc(body.from, body.to));
+  }
+  if (pathname === '/api/restore' && req.method === 'POST') {
+    const body = await readBody(req);
+    return json(res, 200, await restoreDoc(body.path, body.file, body.baseHash));
+  }
+  if (pathname === '/api/commit' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    if (body.path) {
+      const { norm } = resolveDoc(body.path);
+      if (dirty.has(norm)) dirty.get(norm).dueAt = Date.now();
+    }
+    return json(res, 200, await flushDue({ force: true }));
+  }
+
+  switch (pathname) {
+    case '/api/whoami':
+      return json(res, 200, { ok: true, version: VERSION });
+
+    case '/api/status':
+      return json(res, 200, {
+        config: {
+          idleMinutes: CONFIG.idleMinutes,
+          maxAgeMinutes: CONFIG.maxAgeMinutes,
+          snapshotsPerFile: SNAPSHOTS_PER_FILE,
+          autosaveMs: CONFIG.autosaveMs,
+        },
+        git: { enabled: gitState.enabled, branch: gitState.branch, reason: gitState.reason },
+        pending: commitStatus(),
+      });
+
+    case '/api/tree':
+      return json(res, 200, { ...(await buildTree()), root: path.basename(ROOT) });
+
+    case '/api/file': {
+      if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
+      const { abs, norm } = resolveDoc(url.searchParams.get('path'));
+      const st = await fsp.stat(abs).catch(() => null);
+      if (!st?.isFile()) throw new HttpError(404, '檔案不存在');
+      const { text, hadCrlf, size } = await readDoc(abs);
+      return json(res, 200, {
+        path: norm,
+        content: text,
+        hash: sha256(Buffer.from(text, 'utf8')),
+        mtime: st.mtimeMs,
+        size,
+        eol: hadCrlf ? 'crlf' : 'lf',
+      });
+    }
+
+    case '/api/versions': {
+      const { norm } = resolveDoc(url.searchParams.get('path'));
+      return json(res, 200, { path: norm, versions: await listSnapshots(norm) });
+    }
+
+    case '/api/version': {
+      const { norm } = resolveDoc(url.searchParams.get('path'));
+      const file = String(url.searchParams.get('file') || '');
+      if (!/^\d{8}-\d{6}-[0-9a-f]{8}\.md$/.test(file)) throw new HttpError(400, '版本檔名不合法');
+      const abs = path.join(snapDirFor(norm), file);
+      if (!(await exists(abs))) throw new HttpError(404, '版本不存在');
+      const text = await fsp.readFile(abs, 'utf8');
+      const meta = parseSnapName(file);
+      return json(res, 200, { path: norm, file, ts: meta?.ts || 0, content: text });
+    }
+
+    case '/api/templates': {
+      const names = await fsp.readdir(TEMPLATE_DIR).catch(() => []);
+      const items = [];
+      for (const name of names.filter((n) => n.endsWith('.md'))) {
+        const text = await fsp.readFile(path.join(TEMPLATE_DIR, name), 'utf8').catch(() => '');
+        const first = text.split('\n').find((l) => l.trim()) || name;
+        items.push({ id: name.replace(/\.md$/, ''), name: first.replace(/^#\s*/, '').trim() });
+      }
+      return json(res, 200, { templates: items });
+    }
+
+    case '/api/template': {
+      const id = String(url.searchParams.get('id') || '');
+      if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new HttpError(400, '範本編號不合法');
+      const text = await fsp.readFile(path.join(TEMPLATE_DIR, `${id}.md`), 'utf8').catch(() => null);
+      if (text === null) throw new HttpError(404, '範本不存在');
+      return json(res, 200, { id, content: text.replace(/\r\n/g, '\n') });
+    }
+
+    case '/api/search': {
+      const q = String(url.searchParams.get('q') || '').trim();
+      if (q.length < 1) return json(res, 200, { results: [] });
+      return json(res, 200, { results: await searchDocs(q) });
+    }
+
+    default:
+      throw new HttpError(404, 'not found');
+  }
+}
+
+// ------------------------------------------------------------- 寫入相關操作
+
+async function saveDoc(rel, content, baseHash) {
+  if (typeof content !== 'string') throw new HttpError(400, 'content 必須是字串');
+  const { abs, norm } = resolveDoc(rel);
+  const st = await fsp.stat(abs).catch(() => null);
+  if (!st?.isFile()) throw new HttpError(404, '檔案不存在（請重新載入清單）');
+
+  const current = await readDoc(abs);
+  const currentHash = sha256(Buffer.from(current.text, 'utf8'));
+  if (baseHash && baseHash !== currentHash) {
+    // 平板開著的時候檔案被 PC 或 agent 改過：把現況交回去，由使用者決定。
+    return jsonConflict(norm, current, currentHash, st.mtimeMs);
+  }
+
+  const text = content.replace(/\r\n/g, '\n');
+  await atomicWrite(abs, text);
+  const hash = sha256(Buffer.from(text, 'utf8'));
+  const snapshot = await writeSnapshot(norm, text);
+  const blob = gitState.enabled ? await hashBlob(text).catch(() => null) : null;
+  if (blob) markDirty(norm, 'set', blob);
+  const st2 = await fsp.stat(abs).catch(() => null);
+  return { path: norm, hash, mtime: st2?.mtimeMs || Date.now(), snapshot };
+}
+
+/** 409 由 handler 包成回應，透過例外攜帶現況。 */
+function jsonConflict(norm, current, hash, mtime) {
+  const err = new HttpError(409, '檔案已被其他來源修改');
+  err.extra = {
+    conflict: true,
+    path: norm,
+    currentHash: hash,
+    currentContent: current.text,
+    mtime,
+  };
+  throw err;
+}
+
+async function createDoc(rel, content) {
+  const { abs, norm } = resolveDoc(rel);
+  if (await exists(abs)) throw new HttpError(409, '檔案已存在');
+  const text = typeof content === 'string' && content.length
+    ? content.replace(/\r\n/g, '\n')
+    : `# ${path.basename(norm, '.md')}\n\n`;
+  await atomicWrite(abs, text);
+  const hash = sha256(Buffer.from(text, 'utf8'));
+  await writeSnapshot(norm, text);
+  const blob = gitState.enabled ? await hashBlob(text).catch(() => null) : null;
+  if (blob) markDirty(norm, 'set', blob);
+  return { path: norm, hash, created: true };
+}
+
+async function deleteDoc(rel, ack) {
+  const { abs, norm } = resolveDoc(rel);
+  const st = await fsp.stat(abs).catch(() => null);
+  if (!st?.isFile()) throw new HttpError(404, '檔案不存在');
+  if (!ack) throw new HttpError(400, '需要 ack=1 確認刪除');
+
+  // 先留一份快照，再移到 trash；兩者都能救回。
+  const { text } = await readDoc(abs);
+  const hash = sha256(Buffer.from(text, 'utf8'));
+  await writeSnapshot(norm, text);
+  const dest = path.join(TRASH_DIR, nowStamp(), norm);
+  await fsp.mkdir(path.dirname(dest), { recursive: true });
+  await fsp.rename(abs, dest);
+  markDirty(norm, 'remove');
+  // 快照刻意不刪：同名檔案日後重建時，歷史還在。
+  return { path: norm, movedTo: path.relative(ROOT, dest), hash };
+}
+
+async function renameDoc(fromRel, toRel) {
+  const from = resolveDoc(fromRel);
+  const to = resolveDoc(toRel);
+  if (from.norm === to.norm) return { from: from.norm, to: to.norm, unchanged: true };
+  if (!(await exists(from.abs))) throw new HttpError(404, '來源檔案不存在');
+  if (await exists(to.abs)) throw new HttpError(409, '目標檔名已存在');
+
+  const { text } = await readDoc(from.abs);
+  if (process.platform === 'win32' && from.abs.toLowerCase() === to.abs.toLowerCase()) {
+    // 只改大小寫：NTFS 上直接 rename 不會生效，需要兩段式。
+    const tmp = `${from.abs}.${process.pid}.case.tmp`;
+    await fsp.rename(from.abs, tmp);
+    await fsp.rename(tmp, to.abs);
+  } else {
+    await fsp.mkdir(path.dirname(to.abs), { recursive: true });
+    await fsp.rename(from.abs, to.abs);
+  }
+
+  // 快照跟著檔名走，歷史不會斷；若目標位置已有舊歷史，先歸檔而不是丟掉。
+  const fromSnap = snapDirFor(from.norm);
+  const toSnap = snapDirFor(to.norm);
+  if (await exists(toSnap)) {
+    await fsp.mkdir(path.join(SNAP_DIR, '_archive'), { recursive: true });
+    await fsp.rename(toSnap, path.join(SNAP_DIR, '_archive', `${sha1(to.norm).slice(0, 16)}-${nowStamp()}`)).catch(() => {});
+  }
+  if (await exists(fromSnap)) {
+    await fsp.rename(fromSnap, toSnap).catch(() => {});
+  }
+
+  const blob = gitState.enabled ? await hashBlob(text).catch(() => null) : null;
+  if (blob) {
+    markDirty(to.norm, 'set', blob);
+    markDirty(from.norm, 'remove');
+  }
+  return { from: from.norm, to: to.norm, hash: sha256(Buffer.from(text, 'utf8')) };
+}
+
+async function restoreDoc(rel, file, baseHash) {
+  const { abs, norm } = resolveDoc(rel);
+  const src = path.join(snapDirFor(norm), String(file || ''));
+  if (!/^\d{8}-\d{6}-[0-9a-f]{8}\.md$/.test(String(file || ''))) throw new HttpError(400, '版本檔名不合法');
+  const text = await fsp.readFile(src, 'utf8').catch(() => null);
+  if (text === null) throw new HttpError(404, '版本不存在');
+  if (!(await exists(abs))) throw new HttpError(404, '原檔案已不存在，請改用「另存新檔」');
+
+  const current = await readDoc(abs);
+  const currentHash = sha256(Buffer.from(current.text, 'utf8'));
+  if (baseHash && baseHash !== currentHash) {
+    return jsonConflict(norm, current, currentHash, Date.now());
+  }
+  await atomicWrite(abs, text);
+  const hash = sha256(Buffer.from(text, 'utf8'));
+  await writeSnapshot(norm, text);
+  const blob = gitState.enabled ? await hashBlob(text).catch(() => null) : null;
+  if (blob) markDirty(norm, 'set', blob);
+  return { path: norm, hash, restored: file };
+}
+
+// -------------------------------------------------------------------- 伺服器
+
+const STARTED_AT = Date.now();
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
+      "script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'",
+  );
+
+  try {
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+
+    if (url.pathname === '/media') {
+      if (!isAuthed(req, url)) throw new HttpError(401, '需要配對');
+      const { abs } = resolveMedia(url.searchParams.get('path'));
+      const data = await fsp.readFile(abs).catch(() => null);
+      if (!data) throw new HttpError(404, 'not found');
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream',
+        'Cache-Control': 'private, max-age=60',
+      });
+      return res.end(data);
+    }
+
+    const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+    return await serveStatic(res, rel);
+  } catch (err) {
+    if (res.headersSent) return res.end();
+    fail(res, err);
+  }
+});
+
+function probeExisting(port) {
+  return fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(700) })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => (j && j.app === APP ? j : null))
+    .catch(() => null);
+}
+
+function listenOn(port) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => {
+      server.off('listening', onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off('error', onError);
+      resolve(server.address().port);
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, '0.0.0.0');
+  });
+}
+
+function lanUrls(port) {
+  const urls = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of list || []) {
+      if (ni.family === 'IPv4' && !ni.internal) urls.push(`http://${ni.address}:${port}`);
+    }
+  }
+  return urls;
+}
+
+function openBrowser(url) {
+  try {
+    if (process.platform === 'win32') {
+      spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } else if (process.platform === 'darwin') {
+      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    }
+  } catch {}
+}
+
+async function start() {
+  await initGit();
+  console.log(`[storypad] root: ${ROOT}`);
+  console.log(`[storypad] git: ${gitState.enabled ? `enabled (${gitState.branch})` : `disabled - ${gitState.reason}`}`);
+
+  const candidates = [];
+  const prev = Number(fssync.existsSync(PORT_FILE) ? fssync.readFileSync(PORT_FILE, 'utf8') : 0);
+  if (prev) candidates.push(prev);
+  for (let p = CONFIG.port; p <= CONFIG.port + 9; p++) if (!candidates.includes(p)) candidates.push(p);
+
+  let port = null;
+  let reused = false;
+  for (const p of candidates) {
+    const existing = await probeExisting(p);
+    if (existing) {
+      console.log(`[storypad] 已經有一個 StoryPad 在 port ${p} 執行（pid ${existing.pid}），直接開啟它。`);
+      if (ARGS.open !== false) openBrowser(`http://127.0.0.1:${p}/`);
+      reused = true;
+      break;
+    }
+    try {
+      port = await listenOn(p);
+      break;
+    } catch (err) {
+      if (err.code !== 'EADDRINUSE' && err.code !== 'EACCES') throw err;
+      console.log(`[storypad] port ${p} 不可用（${err.code}），嘗試下一個`);
+    }
+  }
+  if (reused) return;
+  if (!port) port = await listenOn(0);
+
+  fssync.writeFileSync(PORT_FILE, String(port), 'utf8');
+
+  const urls = lanUrls(port);
+  const direct = `http://127.0.0.1:${port}/?k=${TOKEN}`;
+  console.log('');
+  console.log('  StoryPad 已啟動');
+  console.log(`  本機   ${direct}`);
+  for (const u of urls) console.log(`  平板   ${u}`);
+  console.log('');
+  console.log(`  平板配對碼：${pairCode}`);
+  console.log(`  （開啟上面的平板網址，輸入配對碼即可；10 分鐘內有效，用過即失效）`);
+  console.log(`  自動 commit：${gitState.enabled ? `閒置 ${CONFIG.idleMinutes} 分／上限 ${CONFIG.maxAgeMinutes} 分` : '停用'}`);
+  console.log('  Ctrl+C 結束');
+  console.log('');
+
+  if (ARGS.open !== false) openBrowser(direct);
+}
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n[storypad] ${signal}：儲存並結束中…`);
+  try {
+    await flushDue({ force: true });
+  } catch (err) {
+    console.error('[storypad] 收尾 commit 失敗:', err.message);
+  }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1500).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('uncaughtException', (err) => console.error('[storypad] uncaught:', err));
+process.on('unhandledRejection', (err) => console.error('[storypad] unhandled:', err));
+
+start().catch((err) => {
+  console.error('[storypad] 啟動失敗:', err);
+  process.exit(1);
+});

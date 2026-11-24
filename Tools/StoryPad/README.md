@@ -1,0 +1,133 @@
+# StoryPad
+
+平板用的 Markdown 編輯器。直接修改這個 repo 的 `.md`，不引入資料庫、不改檔案格式。
+目標裝置是 iPad（Safari），電腦端只要有 Node.js 18 以上即可（本機為 Node 24）。
+
+---
+
+## 最短啟動路徑
+
+```powershell
+# 1. 第一次連線前，用「系統管理員」PowerShell 開一次防火牆
+powershell -ExecutionPolicy Bypass -File H:\BeyondTrainingData\Tools\StoryPad\setup-firewall.ps1
+
+# 2. 啟動（也可以直接雙擊 start.cmd）
+node H:\BeyondTrainingData\Tools\StoryPad\server.mjs
+```
+
+啟動後終端機會印出：
+
+```
+  本機   http://127.0.0.1:4321/?k=...
+  平板   http://192.168.x.x:4321
+  平板配對碼：123456
+```
+
+iPad 與電腦連同一個 Wi-Fi → Safari 開「平板」那一行 → 輸入配對碼 → 完成。
+之後用 Safari 的「分享 → 加入主畫面」，就變成一個 App 圖示。
+
+> 配對碼每次啟動重新產生，輸入一次即失效；平板會記住 token，不用每次配對。
+
+---
+
+## 它會寫哪些檔案
+
+| 路徑 | 用途 |
+| --- | --- |
+| `<repo>/Story`、`Characters`、`Planning`、`Docs`、`Scripts`、`Worldbuilding` … | 可編輯的 `.md` |
+| `<repo>/*.md` | 根目錄的 md（例如 `README.md`、`TODO.md`） |
+| `Tools/StoryPad/.state/` | **不進 git**：token、埠號、快照、回收區、commit log |
+
+除了上面這些，StoryPad 不會寫任何檔案，也不會刪除 `.md` 以外的東西。
+
+---
+
+## 儲存與版本（三層）
+
+| 層 | 時機 | 位置 | 用途 |
+| --- | --- | --- | --- |
+| 自動儲存 | 停止輸入 0.9 秒 | 原檔（原子寫入） | 不丟字 |
+| 快照 | 每次儲存 | `.state/snap/`（每檔 40 份） | 平板可直接還原任一版本 |
+| git commit | 檔案閒置 15 分／最長 120 分／關閉伺服器 | repo | 可 diff、可回溯 |
+
+平板上的 **版本** 按鈕會列出快照：可以唯讀預覽、還原、或另存新檔。還原前會先留一份新快照，所以還原本身也能反悔。
+
+git 自動 commit 的特性：
+
+- 只提交 StoryPad 實際寫過的檔案，**不會** `git add -A`
+- 不碰你的 `.git/index`，你已 stage 的其他東西不會被夾帶
+- 永遠不會自動 `push`
+- repo 正在 merge／rebase／有其他 git 指令時會暫緩，之後重試
+
+---
+
+## 設定
+
+`Tools/StoryPad/.state/config.json`（不存在時使用預設值，修改後重啟生效）：
+
+```json
+{
+  "port": 4321,
+  "idleMinutes": 15,
+  "maxAgeMinutes": 120,
+  "snapshotsPerFile": 40,
+  "autosaveMs": 900
+}
+```
+
+命令列可覆寫：`--port`、`--idle`、`--max-age`、`--snapshots`、`--no-git`、`--root`、`--state`。
+
+---
+
+## 常見操作
+
+| 想做的事 | 怎麼做 |
+| --- | --- |
+| 新增檔案 | 清單右上「＋」，可選範本（故事大綱／角色／世界觀／劇本） |
+| 改名 | 編輯畫面「⋯ → 重新命名」 |
+| 刪除 | 編輯畫面「⋯ → 刪除」（移到 `.state/trash/`，可救回） |
+| 找內容 | 清單上方搜尋框（跨所有 md） |
+| 立刻 commit | 清單底部「立即 commit」 |
+| 調字級 | 編輯畫面「A−／A＋」 |
+| 深色模式 | 清單右上「◐」 |
+
+---
+
+## 連不上時
+
+1. 確認 iPad 與電腦在同一個 Wi-Fi，且 Windows 網路設定為「私人」而非「公用」。
+2. 防火牆腳本是否跑過（只需一次）。
+3. 電腦的 IP 是否變了：看終端機印出的「平板」網址。
+4. 忘記配對碼：重啟伺服器會產生新的。
+5. 想讓所有裝置失效：刪掉 `.state/token` 再重啟。
+
+## 出問題時看哪裡
+
+| 檔案 | 內容 |
+| --- | --- |
+| 終端機 | 啟動、埠號、commit 成敗 |
+| `.state/autocommit.log` | 每一次自動 commit／暫緩／錯誤 |
+| `.state/trash/` | 刪除的檔案 |
+| `.state/snap/` | 所有快照（純文字，可直接開） |
+| `git log --oneline` | 已 commit 的節點 |
+
+---
+
+## 已知限制
+
+- 走 HTTP 而非 HTTPS，因此**不能**用 Service Worker／PWA 離線快取；「加入主畫面」仍可用，只是需要連得到電腦。
+- 圖片上傳尚未實作（Phase 2）。目前可在電腦把圖放進 `Images/`，在 md 用相對路徑引用，平板預覽看得到。
+- 同一份檔案同時被兩個來源編輯時會回報衝突（不會默默覆蓋），需要你選「載入新版／以我的覆寫／另存新檔」。
+- 只處理 `.md`；`Tools/`、`.state/`、`.git/` 一律不可透過 API 存取。
+
+## 目錄
+
+```
+Tools/StoryPad/
+  server.mjs              伺服器（零依賴）
+  public/                 前端
+  templates/              新增檔案用的範本（可直接改）
+  setup-firewall.ps1      一次性防火牆設定
+  start.cmd               雙擊啟動
+  .state/                 執行期狀態（gitignored）
+```

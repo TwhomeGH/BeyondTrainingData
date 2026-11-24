@@ -1,0 +1,1072 @@
+'use strict';
+
+/* StoryPad 前端：單頁、無框架、無建置流程。
+   目標瀏覽器是 iPad Safari，因此刻意避開需要 secure context 的 API
+   （crypto.randomUUID、navigator.clipboard、File System Access）。 */
+
+const $ = (sel) => document.querySelector(sel);
+
+const S = {
+  token: localStorage.getItem('sp_token') || '',
+  tree: null,
+  current: null,      // { path, hash, content, mtime }
+  dirty: false,
+  saving: false,
+  composing: false,
+  rev: 0,
+  saveTimer: null,
+  autosaveMs: 900,
+  status: null,
+  fontSize: Number(localStorage.getItem('sp_font') || 18),
+  lastSavedAt: 0,
+};
+
+const FILE = (path) => path.split('/').pop();
+
+// ------------------------------------------------------------------ 網路
+
+async function api(pathname, { method = 'GET', query, body } = {}) {
+  const url = new URL(pathname, location.origin);
+  for (const [k, v] of Object.entries(query || {})) {
+    if (v != null) url.searchParams.set(k, v);
+  }
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(S.token ? { 'X-StoryPad-Token': S.token } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new Error('連不到伺服器（iPad 與電腦是否在同一個 Wi-Fi？）');
+  }
+  if (res.status === 401) {
+    S.token = '';
+    localStorage.removeItem('sp_token');
+    showPair('配對已失效，請重新輸入配對碼');
+    throw new Error('需要重新配對');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 409) {
+    const err = new Error(data.error || '內容衝突');
+    err.status = 409;
+    err.data = data;
+    throw err;
+  }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function showPair(message) {
+  $('#pair').hidden = false;
+  $('#pair-error').hidden = !message;
+  $('#pair-error').textContent = message || '';
+  setTimeout(() => $('#pair-code').focus(), 120);
+}
+
+// ------------------------------------------------------------------ 啟動
+
+async function boot() {
+  if (!S.token) return showPair();
+
+  const fromUrl = new URL(location.href).searchParams.get('k');
+  if (fromUrl) {
+    S.token = fromUrl;
+    localStorage.setItem('sp_token', fromUrl);
+    history.replaceState(null, '', location.pathname);
+  }
+
+  try {
+    await api('/api/whoami');
+  } catch (err) {
+    if (String(err.message).includes('配對')) return;
+    console.error(err);
+  }
+
+  document.documentElement.style.setProperty('--editor-size', `${S.fontSize}px`);
+  applyTheme();
+  await refreshStatus();
+  await loadTree();
+}
+
+async function refreshStatus() {
+  try {
+    S.status = await api('/api/status');
+    S.autosaveMs = S.status.config.autosaveMs || 900;
+    renderFooter();
+    updatePendingBadge();
+  } catch {}
+}
+
+// ------------------------------------------------------------------ 清單
+
+function relTime(ms) {
+  const diff = Date.now() - ms;
+  const min = Math.round(diff / 60000);
+  if (min < 1) return '剛剛';
+  if (min < 60) return `${min} 分前`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${hr} 小時前`;
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function flatten(tree) {
+  const all = [];
+  for (const dir of tree.dirs) for (const f of dir.files) all.push(f);
+  for (const f of tree.rootFiles) all.push(f);
+  return all;
+}
+
+function fileRow(file, onClick) {
+  const btn = document.createElement('button');
+  btn.className = 'file-row';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = FILE(file.path);
+  const meta = document.createElement('span');
+  meta.className = 'meta';
+  meta.textContent = relTime(file.mtime);
+  btn.append(name, meta);
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+async function loadTree() {
+  const tree = await api('/api/tree');
+  S.tree = tree;
+  $('#repo-name').textContent = tree.root ? `· ${tree.root}` : '';
+  renderRecent();
+  renderTree();
+}
+
+function renderRecent() {
+  const block = $('#recent-block');
+  block.textContent = '';
+  if (!S.tree) return;
+  const recent = flatten(S.tree).sort((a, b) => b.mtime - a.mtime).slice(0, 8);
+  if (!recent.length) return;
+  const h = document.createElement('h2');
+  h.className = 'section-title';
+  h.textContent = '最近編輯';
+  block.append(h);
+  for (const f of recent) block.append(fileRow(f, () => openFile(f.path)));
+}
+
+function renderTree() {
+  const block = $('#tree-block');
+  block.textContent = '';
+  if (!S.tree) return;
+
+  if (S.tree.rootFiles.length) {
+    const h = document.createElement('h2');
+    h.className = 'section-title';
+    h.textContent = '專案根目錄';
+    block.append(h);
+    for (const f of S.tree.rootFiles) block.append(fileRow(f, () => openFile(f.path)));
+  }
+
+  for (const dir of S.tree.dirs) {
+    if (!dir.files.length) continue;
+    const head = document.createElement('h2');
+    head.className = 'section-title';
+    head.textContent = dir.name;
+    const count = document.createElement('span');
+    count.className = 'muted';
+    count.textContent = ` ${dir.count}`;
+    head.append(count);
+    block.append(head);
+    for (const f of dir.files.sort((a, b) => a.path.localeCompare(b.path))) {
+      block.append(fileRow(f, () => openFile(f.path)));
+    }
+  }
+
+  if (!S.tree.rootFiles.length && !S.tree.dirs.some((d) => d.files.length)) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '還沒有任何 Markdown。按右上角「＋」建立第一個檔案。';
+    block.append(empty);
+  }
+}
+
+function renderFooter() {
+  const footer = $('#list-footer');
+  footer.textContent = '';
+  if (!S.status) return;
+
+  const git = S.status.git || {};
+  const pending = S.status.pending || [];
+
+  const line = document.createElement('div');
+  if (!git.enabled) {
+    line.textContent = `自動 commit 停用：${git.reason || '未啟用'}`;
+  } else if (pending.length) {
+    const min = Math.min(...pending.map((p) => p.minutesLeft));
+    line.textContent = `待 commit ${pending.length} 個檔案，最快 ${min} 分後`;
+  } else {
+    line.textContent = `自動 commit：閒置 ${S.status.config.idleMinutes} 分（分支 ${git.branch}）`;
+  }
+  footer.append(line);
+
+  if (git.enabled) {
+    const btn = document.createElement('button');
+    btn.textContent = pending.length ? '立即 commit' : '已經是最新';
+    btn.disabled = !pending.length;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const r = await api('/api/commit', { method: 'POST', body: {} });
+        toast(r.committed?.length ? `已 commit ${r.committed.length} 個檔案` : '沒有需要 commit 的變更');
+        await refreshStatus();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    footer.append(btn);
+  }
+}
+
+// ------------------------------------------------------------------ 搜尋
+
+let searchTimer = null;
+$('#search').addEventListener('input', () => {
+  const q = $('#search').value.trim();
+  clearTimeout(searchTimer);
+  if (!q) {
+    $('#search-block').hidden = true;
+    $('#recent-block').hidden = false;
+    $('#tree-block').hidden = false;
+    return;
+  }
+  searchTimer = setTimeout(() => runSearch(q), 280);
+});
+
+async function runSearch(q) {
+  const block = $('#search-block');
+  block.hidden = false;
+  $('#recent-block').hidden = true;
+  $('#tree-block').hidden = true;
+  block.textContent = '';
+  const h = document.createElement('h2');
+  h.className = 'section-title';
+  h.textContent = `搜尋「${q}」`;
+  block.append(h);
+  try {
+    const { results } = await api('/api/search', { query: { q } });
+    if (!results.length) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = '沒有符合的內容。';
+      block.append(p);
+      return;
+    }
+    for (const r of results) {
+      const btn = document.createElement('button');
+      btn.className = 'search-hit';
+      const where = document.createElement('span');
+      where.className = 'where';
+      where.textContent = `${r.path} · 第 ${r.line} 行`;
+      const snippet = document.createElement('span');
+      snippet.className = 'snippet';
+      snippet.textContent = r.text;
+      btn.append(where, snippet);
+      btn.addEventListener('click', () => {
+        $('#search').value = '';
+        $('#search-block').hidden = true;
+        $('#recent-block').hidden = false;
+        $('#tree-block').hidden = false;
+        openFile(r.path);
+      });
+      block.append(btn);
+    }
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+// ------------------------------------------------------------------ 編輯
+
+async function openFile(path) {
+  if (S.dirty) {
+    await saveNow({ silent: true });
+    if (S.dirty) return; // 有衝突時先處理完，不要切換檔案
+  }
+  let f;
+  try {
+    f = await api('/api/file', { query: { path } });
+  } catch (err) {
+    return toast(err.message);
+  }
+  S.current = { path: f.path, hash: f.hash, content: f.content, mtime: f.mtime };
+  S.dirty = false;
+  S.rev = 0;
+
+  $('#editor-title').textContent = FILE(path);
+  $('#view-editor').hidden = false;
+  $('#view-list').hidden = true;
+  $('#view-preview').hidden = true;
+
+  const ta = $('#editor');
+  ta.value = f.content;
+  ta.style.fontSize = `${S.fontSize}px`;
+  updateCount();
+  setBadge('saved');
+
+  requestAnimationFrame(() => {
+    ta.scrollTop = Number(localStorage.getItem(`sp_scroll:${path}`) || 0);
+    ta.focus({ preventScroll: true });
+  });
+  updatePendingBadge();
+  maybeRestoreDraft(path, f);
+}
+
+function setBadge(kind, text) {
+  const badge = $('#save-state');
+  badge.className = `badge ${kind}`;
+  if (text) return (badge.textContent = text);
+  const map = { saved: '已儲存', saving: '儲存中…', dirty: '未儲存', pending: '等待 commit' };
+  badge.textContent = map[kind] || kind;
+}
+
+function updatePendingBadge() {
+  if (!S.current || !S.status) return;
+  if (S.dirty || S.saving) return;
+  const mine = (S.status.pending || []).find((p) => p.path === S.current.path);
+  if (mine) setBadge('pending', `等待 commit（剩 ${mine.minutesLeft} 分）`);
+}
+
+const draftKey = (path) => `sp_draft:${path}`;
+
+function persistDraft() {
+  if (!S.current) return;
+  try {
+    localStorage.setItem(
+      draftKey(S.current.path),
+      JSON.stringify({ text: $('#editor').value, ts: Date.now(), baseHash: S.current.hash }),
+    );
+  } catch {}
+}
+
+function maybeRestoreDraft(path, serverFile) {
+  let draft = null;
+  try {
+    draft = JSON.parse(localStorage.getItem(draftKey(path)) || 'null');
+  } catch {}
+  if (!draft || !draft.text || draft.text === serverFile.content) return;
+
+  openSheet('發現未送出的草稿', (body) => {
+    const p = document.createElement('p');
+    p.textContent = `有一份 ${new Date(draft.ts).toLocaleString()} 的草稿與目前檔案不同，可能是上次連線中斷留下的。`;
+    body.append(p);
+  }, [
+    { label: '丟棄草稿', onClick: () => { localStorage.removeItem(draftKey(path)); closeSheet(); } },
+    {
+      label: '載入草稿', primary: true,
+      onClick: () => {
+        $('#editor').value = draft.text;
+        S.dirty = true;
+        S.rev++;
+        updateCount();
+        setBadge('dirty');
+        closeSheet();
+        scheduleSave();
+      },
+    },
+  ]);
+}
+
+function updateCount() {
+  const text = $('#editor').value;
+  const cjk = (text.match(/[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+  const words = (text.replace(/[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, ' ')
+    .match(/[A-Za-z0-9_'’-]+/g) || []).length;
+  $('#char-count').textContent = `${cjk.toLocaleString()} 字 · ${words.toLocaleString()} 詞`;
+}
+
+function scheduleSave() {
+  clearTimeout(S.saveTimer);
+  S.saveTimer = setTimeout(() => {
+    if (!S.composing) saveNow();
+  }, S.autosaveMs);
+}
+
+async function saveNow({ silent = false } = {}) {
+  if (!S.current || !S.dirty || S.saving) return;
+  clearTimeout(S.saveTimer);
+  const ta = $('#editor');
+  const text = ta.value;
+  const revAtSave = S.rev;
+  const path = S.current.path;
+  const baseHash = S.current.hash;
+
+  S.saving = true;
+  if (!silent) setBadge('saving');
+
+  try {
+    const r = await api('/api/file', {
+      method: 'PUT',
+      body: { path, content: text, baseHash },
+    });
+    S.current.hash = r.hash;
+    S.current.content = text;
+    S.lastSavedAt = Date.now();
+    if (S.rev === revAtSave) {
+      S.dirty = false;
+      localStorage.removeItem(draftKey(path));
+      setBadge('saved', `已儲存 ${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`);
+    }
+    refreshStatus();
+  } catch (err) {
+    if (err.status === 409) {
+      setBadge('dirty');
+      showConflict(err.data);
+    } else {
+      setBadge('dirty');
+      persistDraft();
+      toast(`儲存失敗：${err.message}`);
+    }
+  } finally {
+    S.saving = false;
+    if (S.dirty) scheduleSave();
+  }
+}
+
+function showConflict(data) {
+  persistDraft();
+  openSheet('檔案已被其他來源修改', (body) => {
+    const p = document.createElement('p');
+    p.textContent = '這份檔案在你編輯期間被電腦端或 agent 改過。選一個處理方式，三步都不會默默蓋掉內容。';
+    body.append(p);
+    const pre = document.createElement('div');
+    pre.className = 'md';
+    pre.append(renderMarkdown(data.currentContent || '', data.path));
+    pre.style.maxHeight = '38dvh';
+    pre.style.overflow = 'auto';
+    body.append(pre);
+  }, [
+    {
+      label: '載入新版',
+      onClick: () => {
+        S.current.hash = data.currentHash;
+        S.current.content = data.currentContent;
+        $('#editor').value = data.currentContent;
+        S.dirty = false;
+        S.rev++;
+        updateCount();
+        setBadge('saved');
+        localStorage.removeItem(draftKey(S.current.path));
+        closeSheet();
+        refreshStatus();
+      },
+    },
+    {
+      label: '以我的覆寫',
+      onClick: async () => {
+        closeSheet();
+        S.current.hash = data.currentHash;
+        S.dirty = true;
+        S.rev++;
+        await saveNow();
+        toast('已用你的版本覆寫');
+      },
+    },
+    {
+      label: '另存新檔', primary: true,
+      onClick: () => {
+        closeSheet();
+        askSaveAs($('#editor').value);
+      },
+    },
+  ]);
+}
+
+function askSaveAs(content) {
+  const base = FILE(S.current.path).replace(/\.md$/i, '');
+  const dir = S.current.path.includes('/') ? S.current.path.slice(0, S.current.path.lastIndexOf('/')) : '';
+  openSheet('另存新檔', (body) => {
+    body.append(field('檔名', 'input', `${base}-複本.md`, (input) => { input.id = 'saveas-name'; }));
+    body.append(field('位置', 'select', dir || '/', (sel) => {
+      sel.id = 'saveas-dir';
+      for (const name of dirChoices()) {
+        const o = document.createElement('option');
+        o.value = name;
+        o.textContent = name || '/（根目錄）';
+        if (name === dir) o.selected = true;
+        sel.append(o);
+      }
+    }));
+  }, [
+    { label: '取消', onClick: closeSheet },
+    {
+      label: '建立', primary: true,
+      onClick: async () => {
+        const name = $('#saveas-name').value.trim();
+        const targetDir = $('#saveas-dir').value;
+        if (!name) return toast('請輸入檔名');
+        const rel = `${targetDir ? targetDir + '/' : ''}${name.endsWith('.md') ? name : name + '.md'}`;
+        try {
+          await api('/api/file', { method: 'POST', body: { path: rel, content } });
+          closeSheet();
+          await loadTree();
+          openFile(rel);
+          toast('已另存');
+        } catch (err) {
+          toast(err.message);
+        }
+      },
+    },
+  ]);
+}
+
+// ------------------------------------------------------------------ 預覽
+
+function normalizePosix(p) {
+  const out = [];
+  for (const part of p.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return out.join('/');
+}
+
+const ALLOWED_TAGS = new Set([
+  'P', 'BR', 'HR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+  'STRONG', 'B', 'EM', 'I', 'DEL', 'S', 'CODE', 'PRE', 'BLOCKQUOTE',
+  'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD',
+  'A', 'IMG', 'INPUT', 'SPAN', 'DIV', 'SUP', 'SUB',
+]);
+const ALLOWED_ATTR = new Set([
+  'href', 'src', 'alt', 'title', 'class', 'colspan', 'rowspan', 'align', 'type', 'checked', 'disabled',
+]);
+
+function safeUrl(value) {
+  return /^(https?:|mailto:|#|\/|\.)/i.test(value) && !/^javascript:/i.test(value);
+}
+
+function sanitize(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  const drop = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!ALLOWED_TAGS.has(node.tagName)) {
+      drop.push(node);
+      continue;
+    }
+    for (const attr of [...node.attributes]) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on') || !ALLOWED_ATTR.has(name)) {
+        node.removeAttribute(attr.name);
+      } else if ((name === 'href' || name === 'src') && !safeUrl(attr.value)) {
+        node.removeAttribute(attr.name);
+      }
+    }
+    if (node.tagName === 'A') {
+      node.setAttribute('target', '_blank');
+      node.setAttribute('rel', 'noopener noreferrer');
+    }
+  }
+  for (const n of drop) n.remove();
+}
+
+function decorateCallouts(root) {
+  for (const bq of root.querySelectorAll('blockquote')) {
+    const first = bq.querySelector('p');
+    if (!first) continue;
+    const m = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/.exec(first.textContent || '');
+    if (!m) continue;
+    bq.classList.add('callout');
+    first.textContent = first.textContent.replace(/^\[![A-Z]+\]\s*/, '');
+    const label = document.createElement('span');
+    label.className = 'callout-label';
+    label.textContent = m[1];
+    bq.insertBefore(label, bq.firstChild);
+  }
+}
+
+function rewriteImages(root, basePath) {
+  const dir = basePath.includes('/') ? basePath.slice(0, basePath.lastIndexOf('/')) : '';
+  for (const img of root.querySelectorAll('img')) {
+    const src = img.getAttribute('src') || '';
+    if (!src || /^(https?:|data:|blob:|\/media)/i.test(src)) continue;
+    const rel = normalizePosix(dir ? `${dir}/${src}` : src);
+    img.setAttribute('src', `/media?path=${encodeURIComponent(rel)}&k=${encodeURIComponent(S.token)}`);
+  }
+}
+
+function renderMarkdown(text, basePath) {
+  const frag = document.createElement('template');
+  if (window.marked) {
+    frag.innerHTML = window.marked.parse(text, { gfm: true, breaks: false });
+  } else {
+    const pre = document.createElement('pre');
+    pre.textContent = text;
+    frag.content.append(pre);
+  }
+  sanitize(frag.content);
+  decorateCallouts(frag.content);
+  rewriteImages(frag.content, basePath || '');
+  return frag.content;
+}
+
+function showPreview(text, title, sub) {
+  $('#preview-title').textContent = title;
+  $('#preview-sub').textContent = sub || '';
+  const body = $('#preview-body');
+  body.textContent = '';
+  body.append(renderMarkdown(text, S.current?.path || title));
+  body.scrollTop = 0;
+  $('#view-preview').hidden = false;
+}
+
+// ------------------------------------------------------------------ 版本
+
+async function showVersions() {
+  if (!S.current) return;
+  let data;
+  try {
+    data = await api('/api/versions', { query: { path: S.current.path } });
+  } catch (err) {
+    return toast(err.message);
+  }
+  openSheet('版本紀錄', (body) => {
+    if (!data.versions.length) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = '這個檔案還沒有快照。第一次儲存後就會開始記錄。';
+      body.append(p);
+      return;
+    }
+    const p = document.createElement('p');
+    p.className = 'muted small';
+    p.textContent = '每次儲存都會留一份，保留最近 40 份。點一個版本預覽。';
+    body.append(p);
+    for (const v of data.versions) {
+      const btn = document.createElement('button');
+      btn.className = 'version-row';
+      const when = document.createElement('span');
+      when.className = 'when';
+      when.textContent = new Date(v.ts).toLocaleString('zh-TW', {
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+      });
+      const size = document.createElement('span');
+      size.className = 'size';
+      size.textContent = `${v.chars.toLocaleString()} 字`;
+      btn.append(when, size);
+      btn.addEventListener('click', () => openVersion(data.path, v));
+      body.append(btn);
+    }
+  }, [{ label: '關閉', onClick: closeSheet }]);
+}
+
+async function openVersion(path, version) {
+  let data;
+  try {
+    data = await api('/api/version', { query: { path, file: version.file } });
+  } catch (err) {
+    return toast(err.message);
+  }
+  openSheet(`版本 ${new Date(version.ts).toLocaleString('zh-TW')}`, (body) => {
+    const box = document.createElement('div');
+    box.className = 'md';
+    box.style.maxHeight = '46dvh';
+    box.style.overflow = 'auto';
+    box.append(renderMarkdown(data.content, path));
+    body.append(box);
+  }, [
+    { label: '返回', onClick: showVersions },
+    {
+      label: '另存新檔',
+      onClick: () => { closeSheet(); askSaveAs(data.content); },
+    },
+    {
+      label: '還原此版本', primary: true,
+      onClick: async () => {
+        try {
+          const r = await api('/api/restore', {
+            method: 'POST',
+            body: { path, file: version.file, baseHash: S.current?.hash },
+          });
+          S.current.hash = r.hash;
+          $('#editor').value = data.content;
+          S.current.content = data.content;
+          S.dirty = false;
+          S.rev++;
+          updateCount();
+          setBadge('saved');
+          localStorage.removeItem(draftKey(path));
+          closeSheet();
+          toast('已還原。這個動作本身也留了快照，可以再反悔。');
+          refreshStatus();
+        } catch (err) {
+          if (err.status === 409) {
+            closeSheet();
+            showConflict(err.data);
+          } else {
+            toast(err.message);
+          }
+        }
+      },
+    },
+  ]);
+}
+
+// ------------------------------------------------------------------ 新增
+
+function dirChoices() {
+  const names = [''];
+  for (const dir of S.tree?.dirs || []) names.push(dir.name);
+  return names;
+}
+
+function field(labelText, kind, value, setup) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const label = document.createElement('label');
+  label.textContent = labelText;
+  const input = document.createElement(kind);
+  if (kind === 'select') {
+    input.value = value;
+  } else {
+    input.value = value;
+    input.type = 'text';
+  }
+  if (setup) setup(input);
+  wrap.append(label, input);
+  return wrap;
+}
+
+async function showNew() {
+  if (!S.tree) await loadTree();
+  let templates = [];
+  try {
+    templates = (await api('/api/templates')).templates;
+  } catch {}
+
+  openSheet('新增 Markdown', (body) => {
+    body.append(field('位置', 'select', 'Story', (sel) => {
+      sel.id = 'new-dir';
+      for (const name of dirChoices()) {
+        const o = document.createElement('option');
+        o.value = name;
+        o.textContent = name === '' ? '/（根目錄）' : name;
+        if (name === 'Story') o.selected = true;
+        sel.append(o);
+      }
+    }));
+    body.append(field('檔名', 'input', '', (input) => {
+      input.id = 'new-name';
+      input.placeholder = '例如 第一集大綱.md';
+      input.autocapitalize = 'off';
+    }));
+    body.append(field('範本', 'select', '', (sel) => {
+      sel.id = 'new-template';
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = '空白';
+      sel.append(none);
+      for (const t of templates) {
+        const o = document.createElement('option');
+        o.value = t.id;
+        o.textContent = t.name;
+        sel.append(o);
+      }
+    }));
+  }, [
+    { label: '取消', onClick: closeSheet },
+    {
+      label: '建立', primary: true,
+      onClick: async () => {
+        const name = $('#new-name').value.trim();
+        const dir = $('#new-dir').value;
+        const templateId = $('#new-template').value;
+        if (!name) return toast('請輸入檔名');
+        const rel = `${dir ? dir + '/' : ''}${name.endsWith('.md') ? name : name + '.md'}`;
+        let content = '';
+        if (templateId) {
+          try {
+            content = (await api('/api/template', { query: { id: templateId } })).content;
+            content = content.replace(/\{\{title\}\}/g, FILE(rel).replace(/\.md$/i, ''));
+          } catch {}
+        }
+        try {
+          await api('/api/file', { method: 'POST', body: { path: rel, content } });
+          closeSheet();
+          await loadTree();
+          openFile(rel);
+        } catch (err) {
+          toast(err.message);
+        }
+      },
+    },
+  ]);
+}
+
+// ------------------------------------------------------------------ 選單
+
+function showMenu() {
+  if (!S.current) return;
+  openSheet(FILE(S.current.path), (body) => {
+    const p = document.createElement('p');
+    p.className = 'muted small';
+    p.textContent = S.current.path;
+    body.append(p);
+  }, [
+    {
+      label: '重新命名',
+      onClick: () => askRename(),
+    },
+    {
+      label: '刪除',
+      onClick: () => askDelete(),
+    },
+    {
+      label: '字級重置',
+      onClick: () => {
+        S.fontSize = 18;
+        localStorage.setItem('sp_font', '18');
+        $('#editor').style.fontSize = '18px';
+        closeSheet();
+      },
+    },
+  ]);
+}
+
+function askRename() {
+  const path = S.current.path;
+  const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+  openSheet('重新命名', (body) => {
+    body.append(field('新檔名', 'input', FILE(path), (input) => {
+      input.id = 'rename-name';
+      input.autocapitalize = 'off';
+    }));
+  }, [
+    { label: '取消', onClick: closeSheet },
+    {
+      label: '改名', primary: true,
+      onClick: async () => {
+        const name = $('#rename-name').value.trim();
+        if (!name) return toast('請輸入檔名');
+        const to = `${dir ? dir + '/' : ''}${name.endsWith('.md') ? name : name + '.md'}`;
+        if (to === path) return closeSheet();
+        try {
+          await api('/api/rename', { method: 'POST', body: { from: path, to } });
+          const oldScroll = localStorage.getItem(`sp_scroll:${path}`);
+          if (oldScroll != null) localStorage.setItem(`sp_scroll:${to}`, oldScroll);
+          S.current.path = to;
+          $('#editor-title').textContent = FILE(to);
+          closeSheet();
+          await loadTree();
+          toast(`已改名為 ${FILE(to)}`);
+        } catch (err) {
+          toast(err.message);
+        }
+      },
+    },
+  ]);
+}
+
+function askDelete() {
+  const path = S.current.path;
+  openSheet('刪除檔案', (body) => {
+    const p = document.createElement('p');
+    p.textContent = `「${FILE(path)}」會被移到 StoryPad 的回收區（Tools/StoryPad/.state/trash），也留了一份快照，可以救回。`;
+    body.append(p);
+  }, [
+    { label: '取消', onClick: closeSheet },
+    {
+      label: '刪除',
+      onClick: async () => {
+        try {
+          await api('/api/file', { method: 'DELETE', query: { path, ack: 1 } });
+          closeSheet();
+          backToList();
+          await loadTree();
+          toast('已移到回收區');
+        } catch (err) {
+          toast(err.message);
+        }
+      },
+    },
+  ]);
+}
+
+// ------------------------------------------------------------------ 面板
+
+function openSheet(title, build, actions) {
+  $('#sheet-title').textContent = title;
+  const body = $('#sheet-body');
+  body.textContent = '';
+  build(body);
+  const bar = $('#sheet-actions');
+  bar.textContent = '';
+  for (const a of actions || []) {
+    const btn = document.createElement('button');
+    btn.textContent = a.label;
+    if (a.primary) btn.className = 'primary';
+    btn.addEventListener('click', a.onClick);
+    bar.append(btn);
+  }
+  $('#sheet').hidden = false;
+}
+
+function closeSheet() {
+  $('#sheet').hidden = true;
+}
+
+function toast(message) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
+// ------------------------------------------------------------------ 導覽
+
+function backToList() {
+  $('#view-editor').hidden = true;
+  $('#view-preview').hidden = true;
+  $('#view-list').hidden = false;
+}
+
+async function leaveEditor() {
+  if (S.dirty) {
+    await saveNow({ silent: true });
+    if (S.dirty) return;
+  }
+  backToList();
+  loadTree();
+}
+
+// ------------------------------------------------------------------ 事件
+
+$('#btn-back').addEventListener('click', leaveEditor);
+$('#btn-preview-close').addEventListener('click', () => { $('#view-preview').hidden = true; });
+$('#btn-new').addEventListener('click', showNew);
+$('#btn-menu').addEventListener('click', showMenu);
+$('#btn-versions').addEventListener('click', showVersions);
+$('#btn-preview').addEventListener('click', () => {
+  showPreview($('#editor').value, '預覽', FILE(S.current?.path || ''));
+});
+$('#sheet-close').addEventListener('click', closeSheet);
+$('#sheet').addEventListener('click', (e) => { if (e.target === $('#sheet')) closeSheet(); });
+
+$('#btn-font-up').addEventListener('click', () => setFont(S.fontSize + 1));
+$('#btn-font-down').addEventListener('click', () => setFont(S.fontSize - 1));
+
+function setFont(size) {
+  S.fontSize = Math.min(26, Math.max(15, size));
+  localStorage.setItem('sp_font', String(S.fontSize));
+  $('#editor').style.fontSize = `${S.fontSize}px`;
+}
+
+function applyTheme() {
+  const saved = localStorage.getItem('sp_theme');
+  if (saved === 'light' || saved === 'dark') {
+    document.documentElement.dataset.theme = saved;
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
+}
+
+$('#btn-theme').addEventListener('click', () => {
+  const current = localStorage.getItem('sp_theme')
+    || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const next = current === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('sp_theme', next);
+  document.documentElement.dataset.theme = next;
+});
+
+const editorEl = $('#editor');
+editorEl.addEventListener('input', () => {
+  S.rev++;
+  S.dirty = true;
+  setBadge('dirty');
+  updateCount();
+  persistDraft();
+  scheduleSave();
+});
+editorEl.addEventListener('compositionstart', () => { S.composing = true; });
+editorEl.addEventListener('compositionend', () => {
+  S.composing = false;
+  scheduleSave();
+});
+
+let scrollTimer = null;
+editorEl.addEventListener('scroll', () => {
+  if (!S.current) return;
+  clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => {
+    localStorage.setItem(`sp_scroll:${S.current.path}`, String(editorEl.scrollTop));
+  }, 300);
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    saveNow();
+  }
+});
+
+function flushOnHide() {
+  if (!S.current || !S.dirty) return;
+  const body = JSON.stringify({
+    path: S.current.path,
+    content: editorEl.value,
+    baseHash: S.current.hash,
+  });
+  fetch(`/api/file?k=${encodeURIComponent(S.token)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-StoryPad-Token': S.token },
+    body,
+    keepalive: true,
+  }).catch(() => {});
+}
+
+document.addEventListener('pagehide', flushOnHide);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushOnHide();
+  else refreshStatus();
+});
+
+// 配對
+$('#btn-pair').addEventListener('click', async () => {
+  const code = $('#pair-code').value.replace(/\D/g, '');
+  if (code.length !== 6) {
+    $('#pair-error').hidden = false;
+    $('#pair-error').textContent = '請輸入 6 位數字';
+    return;
+  }
+  try {
+    const res = await fetch('/api/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || '配對失敗');
+    S.token = data.token;
+    localStorage.setItem('sp_token', data.token);
+    $('#pair').hidden = true;
+    history.replaceState(null, '', location.pathname);
+    await boot();
+  } catch (err) {
+    $('#pair-error').hidden = false;
+    $('#pair-error').textContent = err.message;
+  }
+});
+$('#pair-code').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('#btn-pair').click();
+});
+
+setInterval(() => { if (document.visibilityState === 'visible') refreshStatus(); }, 20000);
+
+boot().catch((err) => {
+  console.error(err);
+  toast(err.message);
+});
