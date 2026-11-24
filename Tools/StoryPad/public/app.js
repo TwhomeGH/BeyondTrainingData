@@ -122,7 +122,7 @@ function flatten(tree) {
   return all;
 }
 
-function fileRow(file, onClick) {
+function fileRow(file, onClick, showDir = false) {
   const btn = document.createElement('button');
   btn.className = 'file-row';
   const name = document.createElement('span');
@@ -130,7 +130,8 @@ function fileRow(file, onClick) {
   name.textContent = FILE(file.path);
   const meta = document.createElement('span');
   meta.className = 'meta';
-  meta.textContent = relTime(file.mtime);
+  const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
+  meta.textContent = showDir && dir ? `${dir} · ${relTime(file.mtime)}` : relTime(file.mtime);
   btn.append(name, meta);
   btn.addEventListener('click', onClick);
   return btn;
@@ -154,7 +155,7 @@ function renderRecent() {
   h.className = 'section-title';
   h.textContent = '最近編輯';
   block.append(h);
-  for (const f of recent) block.append(fileRow(f, () => openFile(f.path)));
+  for (const f of recent) block.append(fileRow(f, () => openFile(f.path), true));
 }
 
 function renderTree() {
@@ -360,7 +361,7 @@ function maybeRestoreDraft(path, serverFile) {
 
   openSheet('發現未送出的草稿', (body) => {
     const p = document.createElement('p');
-    p.textContent = `有一份 ${new Date(draft.ts).toLocaleString()} 的草稿與目前檔案不同，可能是上次連線中斷留下的。`;
+    p.textContent = `有一份 ${new Date(draft.ts).toLocaleString('zh-TW', { hour12: false })} 的草稿與目前檔案不同，可能是上次連線中斷留下的。`;
     body.append(p);
   }, [
     { label: '丟棄草稿', onClick: () => { localStorage.removeItem(draftKey(path)); closeSheet(); } },
@@ -417,7 +418,7 @@ async function saveNow({ silent = false } = {}) {
     if (S.rev === revAtSave) {
       S.dirty = false;
       localStorage.removeItem(draftKey(path));
-      setBadge('saved', `已儲存 ${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`);
+      setBadge('saved', `已儲存 ${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}`);
     }
     refreshStatus();
   } catch (err) {
@@ -598,6 +599,15 @@ function rewriteImages(root, basePath) {
   }
 }
 
+function wrapTables(root) {
+  for (const table of [...root.querySelectorAll('table')]) {
+    const wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+    table.replaceWith(wrap);
+    wrap.append(table);
+  }
+}
+
 function renderMarkdown(text, basePath) {
   const frag = document.createElement('template');
   if (window.marked) {
@@ -609,6 +619,7 @@ function renderMarkdown(text, basePath) {
   }
   sanitize(frag.content);
   decorateCallouts(frag.content);
+  wrapTables(frag.content);
   rewriteImages(frag.content, basePath || '');
   return frag.content;
 }
@@ -651,11 +662,11 @@ async function showVersions() {
       const when = document.createElement('span');
       when.className = 'when';
       when.textContent = new Date(v.ts).toLocaleString('zh-TW', {
-        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
       });
       const size = document.createElement('span');
       size.className = 'size';
-      size.textContent = `${v.chars.toLocaleString()} 字`;
+      size.textContent = `${(v.cjk ?? 0).toLocaleString()} 字 · ${(v.words ?? 0).toLocaleString()} 詞`;
       btn.append(when, size);
       btn.addEventListener('click', () => openVersion(data.path, v));
       body.append(btn);
@@ -670,7 +681,7 @@ async function openVersion(path, version) {
   } catch (err) {
     return toast(err.message);
   }
-  openSheet(`版本 ${new Date(version.ts).toLocaleString('zh-TW')}`, (body) => {
+  openSheet(`版本 ${new Date(version.ts).toLocaleString('zh-TW', { hour12: false })}`, (body) => {
     const box = document.createElement('div');
     box.className = 'md';
     box.style.maxHeight = '46dvh';

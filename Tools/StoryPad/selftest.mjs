@@ -44,6 +44,7 @@ async function main() {
   const child = spawn(process.execPath, [SERVER, '--root', root, '--state', state, '--port', '0', '--no-open'], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let child2 = null;
   let log = '';
   child.stdout.on('data', (d) => (log += d));
   child.stderr.on('data', (d) => (log += d));
@@ -135,6 +136,14 @@ async function main() {
     check('commit 不含已 stage 的無關檔案', !committedFiles.includes('Docs/unrelated.md'), committedFiles.join(', '));
     check('已 stage 的無關檔案仍在 index', git('diff', '--cached', '--name-only').includes('Docs/unrelated.md'));
 
+    const porcelain = git('status', '--porcelain');
+    const staleStage = porcelain
+      .split('\n')
+      .filter(Boolean)
+      .filter((line) => !line.includes('unrelated.md'))
+      .filter((line) => /^[MADRC]/.test(line));
+    check('commit 後 index 與 HEAD 一致', staleStage.length === 0, porcelain);
+
     const deleted = await call('/api/file?path=' + encodeURIComponent('Docs/Renamed.md') + '&ack=1', { method: 'DELETE' });
     check('刪除移到回收區', deleted.status === 200 && deleted.data.movedTo.includes('trash'));
     check('刪除後檔案不存在', (await call('/api/file?path=' + encodeURIComponent('Docs/Renamed.md'))).status === 404);
@@ -143,8 +152,37 @@ async function main() {
     check('首頁可載入', page.ok, String(page.status));
     const headers = page.headers;
     check('CSP 有設定', String(headers.get('content-security-policy')).includes("script-src 'self'"));
+
+    // ---- 未 commit 的變更必須能在「非正常關閉」後補送 ----
+    const cur = await call('/api/file?path=' + encodeURIComponent('Story/A.md'));
+    await call('/api/file', {
+      method: 'PUT',
+      body: { path: 'Story/A.md', content: '# A\n\nresume marker\n', baseHash: cur.data.hash },
+    });
+    const pendingDisk = JSON.parse(await fsp.readFile(path.join(state, 'pending.json'), 'utf8').catch(() => '[]'));
+    check('待 commit 清單會落盤', pendingDisk.some((x) => x.path === 'Story/A.md'), JSON.stringify(pendingDisk));
+
+    child.kill();
+    await sleep(500);
+    await fsp.rm(portFile, { force: true });
+    child2 = spawn(process.execPath, [SERVER, '--root', root, '--state', state, '--port', '0', '--no-open'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child2.stdout.on('data', (d) => (log += d));
+    child2.stderr.on('data', (d) => (log += d));
+    for (let i = 0; i < 100; i++) {
+      if (fs.existsSync(portFile)) break;
+      await sleep(100);
+    }
+    await sleep(2000);
+    const logText = git('log', '--oneline');
+    const headFiles = git('show', '--name-only', '--pretty=format:', 'HEAD').split('\n').map((s) => s.trim()).filter(Boolean);
+    check('重啟後補送 commit', headFiles.includes('Story/A.md'), `${logText}\n${headFiles.join(', ')}`);
+    const pendingAfter = JSON.parse(await fsp.readFile(path.join(state, 'pending.json'), 'utf8').catch(() => '[]'));
+    check('補送後清單清空', !pendingAfter.some((x) => x.path === 'Story/A.md'), JSON.stringify(pendingAfter));
   } finally {
     child.kill();
+    child2?.kill();
     await sleep(200);
     await fsp.rm(base, { recursive: true, force: true }).catch(() => {});
   }

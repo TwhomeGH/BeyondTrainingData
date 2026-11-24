@@ -5,8 +5,8 @@
  * 設計原則：
  *  1. 檔案是唯一真實來源；本工具只寫 .md，不引入資料庫。
  *  2. 磁碟寫入採「暫存檔 + rename」，任何中斷都不會留下半個檔案。
- *  3. 自動 commit 只替換指定路徑的 tree entry，絕不動使用者的 index，
- *     因此不會夾帶別人已 stage 的內容，也不會掃到未追蹤的檔案。
+ *  3. 自動 commit 只替換指定路徑的 tree entry，不會夾帶別人已 stage 的內容，
+ *     也不會掃到未追蹤的檔案（commit 後只同步這幾個路徑的 index 狀態）。
  *  4. 每次儲存另存一份本機快照，與 git 解耦；git 壞掉時仍能還原。
  *
  * 用法：
@@ -110,6 +110,7 @@ const TOKEN_FILE = path.join(STATE_DIR, 'token');
 const PORT_FILE = path.join(STATE_DIR, 'port');
 const CONFIG_FILE = path.join(STATE_DIR, 'config.json');
 const LOG_FILE = path.join(STATE_DIR, 'autocommit.log');
+const PENDING_FILE = path.join(STATE_DIR, 'pending.json');
 const GIT_INDEX = path.join(STATE_DIR, 'git-index');
 
 function readJson(file, fallback) {
@@ -214,6 +215,7 @@ function resolveDoc(rel, { mustEndMd = true } = {}) {
   if (norm.includes('\u0000')) throw new HttpError(400, '路徑含非法字元');
 
   const segments = norm.split('/');
+  if (segments.some((s) => s.startsWith('.'))) throw new HttpError(403, '不允許存取隱藏路徑');
   segments.forEach(assertSafeSegment);
 
   const abs = path.resolve(ROOT, norm);
@@ -322,6 +324,14 @@ async function writeSnapshot(norm, text) {
   return file;
 }
 
+function countText(text) {
+  const cjk = (text.match(/[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+  const words = (text
+    .replace(/[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, ' ')
+    .match(/[A-Za-z0-9_'’-]+/g) || []).length;
+  return { cjk, words };
+}
+
 async function listSnapshots(norm) {
   const dir = snapDirFor(norm);
   const names = await fsp.readdir(dir).catch(() => []);
@@ -332,10 +342,13 @@ async function listSnapshots(norm) {
     const st = await fsp.stat(path.join(dir, name)).catch(() => null);
     if (!st) continue;
     const text = await fsp.readFile(path.join(dir, name), 'utf8').catch(() => '');
+    const counts = countText(text);
     out.push({
       file: meta.file,
       ts: meta.ts,
       size: st.size,
+      cjk: counts.cjk,
+      words: counts.words,
       chars: [...text].length,
       lines: text ? text.split('\n').length : 0,
       hash: meta.hash,
@@ -443,28 +456,54 @@ async function commitOps(ops, message) {
   const env = { GIT_INDEX_FILE: GIT_INDEX };
   const gitIdx = (args) => git(args, { env });
 
+  const applied = [];
   if (fssync.existsSync(GIT_INDEX)) await fsp.rm(GIT_INDEX, { force: true });
   await gitIdx(['read-tree', 'HEAD']);
   for (const op of ops) {
     if (op.op === 'set') {
+      const objectOk = await gitTry(['cat-file', '-e', op.blob]);
+      if (objectOk === null) {
+        await logCommit(`skip-missing-blob ${op.path} ${op.blob}`);
+        continue;
+      }
       await gitIdx(['update-index', '--add', '--cacheinfo', '100644', op.blob, op.path]);
+      applied.push(op);
     } else {
       // 只有在 HEAD 裡真的存在時才移除，否則「新增後改名」會留下無效操作。
       const present = await gitTry(['cat-file', '-e', `HEAD:${op.path}`]);
-      if (present !== null) await gitIdx(['update-index', '--force-remove', '--', op.path]);
+      if (present !== null) {
+        await gitIdx(['update-index', '--force-remove', '--', op.path]);
+        applied.push(op);
+      }
     }
   }
   const tree = await gitIdx(['write-tree']);
   const headTree = await git(['rev-parse', 'HEAD^{tree}']);
   if (tree === headTree) return { skipped: true };
 
-  const firstLines = ops.map((o) => (o.op === 'set' ? `M ${o.path}` : `D ${o.path}`));
+  const firstLines = applied.map((o) => (o.op === 'set' ? `M ${o.path}` : `D ${o.path}`));
   const commit = await git([
     'commit-tree', tree, '-p', head, '-m', message,
     '-m', `StoryPad 自動記錄\n\n${firstLines.join('\n')}`,
   ]);
   // CAS：若 HEAD 在我們讀取後被別人推進，這裡會失敗，之後重試即可。
   await git(['update-ref', `refs/heads/${branch}`, commit, head]);
+
+  // 把真實 index 同步到新 HEAD（只動這幾個路徑）。
+  // 不同步的話，`git status` 會把剛 commit 的檔案看成「被刪除」，
+  // 使用者下一次 `git commit` 就會反向操作。
+  try {
+    for (const op of applied) {
+      if (op.op === 'set') {
+        await git(['update-index', '--add', '--cacheinfo', '100644', op.blob, op.path]);
+      } else {
+        await git(['update-index', '--force-remove', '--', op.path]);
+      }
+    }
+  } catch (err) {
+    await logCommit(`index-sync-failed ${err.message}`);
+  }
+
   await logCommit(`commit ${commit.slice(0, 10)} ${firstLines.join(' ')}`);
   return { commit };
 }
@@ -482,6 +521,35 @@ function scheduleFlush(entry, delay) {
   }, Math.max(250, delay));
 }
 
+/** 把待 commit 的變更寫到磁碟：伺服器被強制關掉或當機後，下次啟動仍會補送。 */
+async function persistPending() {
+  const items = [...dirty.entries()].map(([p, e]) => ({
+    path: p, op: e.op, blob: e.blob ?? null, dirtySince: e.dirtySince,
+  }));
+  await fsp.writeFile(PENDING_FILE, JSON.stringify(items, null, 2), 'utf8').catch(() => {});
+}
+
+async function loadPending() {
+  if (!gitState.enabled) return 0;
+  const items = readJson(PENDING_FILE, []);
+  if (!Array.isArray(items)) return 0;
+  const now = Date.now();
+  for (const it of items) {
+    if (!it || typeof it.path !== 'string') continue;
+    if (it.op !== 'set' && it.op !== 'remove') continue;
+    if (it.op === 'set' && !/^[0-9a-f]{40,64}$/.test(String(it.blob || ''))) continue;
+    const entry = {
+      op: it.op,
+      blob: it.blob,
+      dirtySince: Number(it.dirtySince) || now,
+      dueAt: now,
+    };
+    scheduleFlush(entry, 800);
+    dirty.set(it.path, entry);
+  }
+  return dirty.size;
+}
+
 function markDirty(norm, op, blob) {
   if (!gitState.enabled || shuttingDown) return;
   const now = Date.now();
@@ -493,6 +561,7 @@ function markDirty(norm, op, blob) {
   entry.dueAt = Math.min(idleDeadline, ageDeadline);
   scheduleFlush(entry, entry.dueAt - now);
   dirty.set(norm, entry);
+  persistPending();
 }
 
 async function flushDue({ force = false } = {}) {
@@ -540,6 +609,7 @@ async function flushDue({ force = false } = {}) {
       const cur = dirty.get(p);
       if (cur && cur.blob === e.blob && cur.op === e.op) dirty.delete(p);
     }
+    persistPending();
     return { committed: (result.snapshot || []).map(([p]) => p), ...result };
   } catch (err) {
     for (const [, e] of due) {
@@ -672,8 +742,10 @@ function loadToken() {
 
 const TOKEN = loadToken();
 let pairCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+let pairExpiresAt = Date.now() + 10 * 60_000;
 let pairAttempts = 0;
 const PAIR_MAX_ATTEMPTS = 5;
+const PAIR_TTL_MS = 10 * 60_000;
 
 function parseCookies(req) {
   const out = {};
@@ -737,6 +809,9 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/pair') {
     if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
     if (pairAttempts >= PAIR_MAX_ATTEMPTS) throw new HttpError(429, '嘗試次數過多，請重新啟動伺服器');
+    if (!pairCode || Date.now() > pairExpiresAt) {
+      throw new HttpError(401, '配對碼已過期，請重新啟動伺服器')
+    }
     const body = await readBody(req);
     pairAttempts++;
     if (String(body.code || '') !== pairCode) throw new HttpError(401, '配對碼錯誤');
@@ -835,8 +910,12 @@ async function handleApi(req, res, url) {
       const items = [];
       for (const name of names.filter((n) => n.endsWith('.md'))) {
         const text = await fsp.readFile(path.join(TEMPLATE_DIR, name), 'utf8').catch(() => '');
-        const first = text.split('\n').find((l) => l.trim()) || name;
-        items.push({ id: name.replace(/\.md$/, ''), name: first.replace(/^#\s*/, '').trim() });
+        const meta = /^<!--\s*storypad:name=(.+?)\s*-->/.exec(text);
+        const first = text.split('\n').find((l) => l.trim() && !l.trim().startsWith('<!--')) || name;
+        items.push({
+          id: name.replace(/\.md$/, ''),
+          name: meta ? meta[1].trim() : first.replace(/^#\s*/, '').trim(),
+        });
       }
       return json(res, 200, { templates: items });
     }
@@ -844,9 +923,11 @@ async function handleApi(req, res, url) {
     case '/api/template': {
       const id = String(url.searchParams.get('id') || '');
       if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new HttpError(400, '範本編號不合法');
-      const text = await fsp.readFile(path.join(TEMPLATE_DIR, `${id}.md`), 'utf8').catch(() => null);
-      if (text === null) throw new HttpError(404, '範本不存在');
-      return json(res, 200, { id, content: text.replace(/\r\n/g, '\n') });
+      const raw = await fsp.readFile(path.join(TEMPLATE_DIR, `${id}.md`), 'utf8').catch(() => null);
+      if (raw === null) throw new HttpError(404, '範本不存在');
+      // 首行的 storypad 註解只給清單用，不寫進新檔案。
+      const content = raw.replace(/^<!--\s*storypad:[^>]*-->\s*\r?\n?/, '').replace(/\r\n/g, '\n');
+      return json(res, 200, { id, content });
     }
 
     case '/api/search': {
@@ -999,7 +1080,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
-      "script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'",
+      "script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   );
 
   try {
@@ -1072,8 +1153,10 @@ function openBrowser(url) {
 
 async function start() {
   await initGit();
+  const resumed = await loadPending();
   console.log(`[storypad] root: ${ROOT}`);
   console.log(`[storypad] git: ${gitState.enabled ? `enabled (${gitState.branch})` : `disabled - ${gitState.reason}`}`);
+  if (resumed) console.log(`[storypad] 接續上次未完成的 ${resumed} 筆 commit`);
 
   const candidates = [];
   const prev = Number(fssync.existsSync(PORT_FILE) ? fssync.readFileSync(PORT_FILE, 'utf8') : 0);
@@ -1110,13 +1193,15 @@ async function start() {
   console.log(`  本機   ${direct}`);
   for (const u of urls) console.log(`  平板   ${u}`);
   console.log('');
-  console.log(`  平板配對碼：${pairCode}`);
+  console.log(`  平板配對碼：${pairCode}（${Math.round(PAIR_TTL_MS / 60000)} 分鐘內有效）`);
   console.log(`  （開啟上面的平板網址，輸入配對碼即可；10 分鐘內有效，用過即失效）`);
   console.log(`  自動 commit：${gitState.enabled ? `閒置 ${CONFIG.idleMinutes} 分／上限 ${CONFIG.maxAgeMinutes} 分` : '停用'}`);
   console.log('  Ctrl+C 結束');
   console.log('');
 
   if (ARGS.open !== false) openBrowser(direct);
+
+  if (resumed) flushDue({ force: true }).catch(() => {});
 }
 
 async function shutdown(signal) {

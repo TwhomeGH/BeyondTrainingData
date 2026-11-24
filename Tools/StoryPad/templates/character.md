@@ -1,3 +1,4 @@
+<!-- storypad:name=角色設定 -->
 # {{title}}
 
 版本：v0.1.0

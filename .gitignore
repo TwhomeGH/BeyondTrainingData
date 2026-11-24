@@ -6,6 +6,7 @@ _site/
 
 # Editor / OS noise
 node_modules/
+.playwright-mcp/
 *.tmp
 .DS_Store
 Thumbs.db

@@ -1,3 +1,4 @@
+<!-- storypad:name=世界觀規則 -->
 # {{title}}
 
 版本：v0.1.0
