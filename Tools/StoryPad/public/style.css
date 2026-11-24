@@ -226,6 +226,11 @@ button.wide { width: 100%; }
 
 .file-row:active { background: var(--bg-elev); }
 
+.file-row.active {
+  background: var(--bg-elev);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 .file-row .name {
   flex: 1;
   min-width: 0;
@@ -561,4 +566,87 @@ button.wide { width: 100%; }
   color: var(--bg);
   font-size: 14px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+}
+
+/* ---------------------------------------------------------------- 桌機雙欄
+   用 pointer:fine 而不是只看寬度，避免 iPad 横放（1180px）也被切成雙欄。
+   平板的主指標是 coarse，所以這個區塊不會影響 iPad。 */
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  #app {
+    display: grid;
+    grid-template-columns: clamp(300px, 26vw, 380px) minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  #view-list {
+    grid-column: 1;
+    grid-row: 1;
+    border-right: 1px solid var(--line);
+    min-width: 0;
+  }
+
+  #view-editor,
+  #view-preview,
+  #view-empty {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  #view-preview.overlay {
+    position: static;
+    padding: 0;
+    background: var(--bg);
+  }
+
+  #editor {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    /* 用內距把文字置中，讓捲軸留在窗格最右邊，而不是浮在畫面中間 */
+    padding: 28px max(32px, calc((100% - 760px) / 2)) 40px;
+  }
+
+  #toolbar {
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 10px 12px 14px;
+  }
+
+  #preview-body {
+    max-width: none;
+    margin: 0;
+    padding: 32px max(32px, calc((100% - 760px) / 2)) 60px;
+  }
+
+  .file-row {
+    min-height: 46px;
+    padding: 8px 14px;
+  }
+
+  .file-row:hover {
+    background: var(--bg-elev);
+  }
+
+  .empty-pane {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 40px;
+    text-align: center;
+    gap: 8px;
+  }
+
+  .empty-title {
+    margin: 0;
+    font-size: 18px;
+    color: var(--muted);
+  }
+
+  /* 桌機不需要點擊縮放的回饋音感 */
+  button:active { transform: none; }
 }

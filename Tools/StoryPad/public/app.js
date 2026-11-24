@@ -24,6 +24,9 @@ const S = {
 
 const FILE = (path) => path.split('/').pop();
 
+/* 桌機的判斷不只看寬度：iPad 横放也有 1180px，但主指標是 coarse。 */
+const DESKTOP = matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)');
+
 /* 全部使用系統內建字型，不下載 webfont；同一組選項在 iPad 與 Windows 各自落到最接近的字。 */
 const FONTS = {
   system: {
@@ -117,6 +120,7 @@ async function boot() {
   applyTheme();
   await refreshStatus();
   await loadTree();
+  if (DESKTOP.matches && !S.current) $('#view-empty').hidden = false;
 }
 
 async function refreshStatus() {
@@ -151,6 +155,7 @@ function flatten(tree) {
 function fileRow(file, onClick, showDir = false) {
   const btn = document.createElement('button');
   btn.className = 'file-row';
+  btn.dataset.path = file.path;
   const name = document.createElement('span');
   name.className = 'name';
   name.textContent = FILE(file.path);
@@ -163,12 +168,20 @@ function fileRow(file, onClick, showDir = false) {
   return btn;
 }
 
+function markActiveRow() {
+  const current = S.current?.path || '';
+  document.querySelectorAll('.file-row').forEach((row) => {
+    row.classList.toggle('active', Boolean(current) && row.dataset.path === current);
+  });
+}
+
 async function loadTree() {
   const tree = await api('/api/tree');
   S.tree = tree;
   $('#repo-name').textContent = tree.root ? `· ${tree.root}` : '';
   renderRecent();
   renderTree();
+  markActiveRow();
 }
 
 function renderRecent() {
@@ -331,10 +344,16 @@ async function openFile(path) {
   S.current = { path: f.path, hash: f.hash, content: f.content, mtime: f.mtime };
   S.dirty = false;
   S.rev = 0;
+  markActiveRow();
 
   $('#editor-title').textContent = FILE(path);
+  if (DESKTOP.matches) {
+    $('#view-list').hidden = false;
+    $('#view-empty').hidden = true;
+  } else {
+    $('#view-list').hidden = true;
+  }
   $('#view-editor').hidden = false;
-  $('#view-list').hidden = true;
   $('#view-preview').hidden = true;
 
   const ta = $('#editor');
@@ -658,6 +677,14 @@ function showPreview(text, title, sub) {
   body.append(renderMarkdown(text, S.current?.path || title));
   body.scrollTop = 0;
   $('#view-preview').hidden = false;
+  if (DESKTOP.matches) $('#view-editor').hidden = true;
+}
+
+function closePreview() {
+  $('#view-preview').hidden = true;
+  if (!DESKTOP.matches) return;
+  if (S.current) $('#view-editor').hidden = false;
+  else $('#view-empty').hidden = false;
 }
 
 // ------------------------------------------------------------------ 版本
@@ -973,6 +1000,9 @@ function backToList() {
   $('#view-editor').hidden = true;
   $('#view-preview').hidden = true;
   $('#view-list').hidden = false;
+  S.current = null;
+  markActiveRow();
+  if (DESKTOP.matches) $('#view-empty').hidden = false;
 }
 
 async function leaveEditor() {
@@ -987,7 +1017,7 @@ async function leaveEditor() {
 // ------------------------------------------------------------------ 事件
 
 $('#btn-back').addEventListener('click', leaveEditor);
-$('#btn-preview-close').addEventListener('click', () => { $('#view-preview').hidden = true; });
+$('#btn-preview-close').addEventListener('click', closePreview);
 $('#btn-new').addEventListener('click', showNew);
 $('#btn-menu').addEventListener('click', showMenu);
 $('#btn-versions').addEventListener('click', showVersions);
@@ -1072,11 +1102,44 @@ editorEl.addEventListener('scroll', () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 's') {
     e.preventDefault();
     saveNow();
+    return;
+  }
+  if (mod && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    $('#search').focus();
+    $('#search').select();
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (!$('#sheet').hidden) return closeSheet();
+    if (!$('#view-preview').hidden) return closePreview();
+    if (document.activeElement === $('#search')) $('#search').blur();
   }
 });
+
+/* 視窗跨過断點時，把「哪一欄要看得到」重新對齊。 */
+function syncLayout() {
+  const hasDoc = Boolean(S.current);
+  if (DESKTOP.matches) {
+    $('#view-list').hidden = false;
+    $('#view-empty').hidden = hasDoc;
+    if (hasDoc) $('#view-editor').hidden = !$('#view-preview').hidden;
+  } else {
+    $('#view-empty').hidden = true;
+    if (hasDoc) {
+      $('#view-list').hidden = true;
+      $('#view-editor').hidden = false;
+    } else {
+      $('#view-list').hidden = false;
+      $('#view-editor').hidden = true;
+    }
+  }
+}
+if (DESKTOP.addEventListener) DESKTOP.addEventListener('change', syncLayout);
 
 function flushOnHide() {
   if (!S.current || !S.dirty) return;
