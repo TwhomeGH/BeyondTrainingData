@@ -1260,6 +1260,8 @@ async function start() {
   if (reused) return;
   if (!port) port = await listenOn(0);
 
+  const inFirewallRange = port >= CONFIG.port && port <= CONFIG.port + 9;
+
   ADVERTISED.port = port;
   ADVERTISED.ips = lanAddresses();
   fssync.writeFileSync(PORT_FILE, String(port), 'utf8');
@@ -1274,6 +1276,11 @@ async function start() {
   console.log(`  平板配對碼：${pairCode}（${Math.round(PAIR_TTL_MS / 60000)} 分鐘內有效，可給多台裝置）`);
   console.log('  （平板開啟上面的網址，輸入配對碼；PC 直接開「電腦」那一行即可）');
   console.log(`  自動 commit：${gitState.enabled ? `閒置 ${CONFIG.idleMinutes} 分／上限 ${CONFIG.maxAgeMinutes} 分` : '停用'}`);
+  if (!inFirewallRange) {
+    console.log('');
+    console.log(`  ! 目前埠 ${port} 不在防火牆規則範圍 ${CONFIG.port}-${CONFIG.port + 9}，平板可能連不到。`);
+    console.log(`    請釋放該範圍，或執行：setup-firewall.ps1 -BasePort ${port}`);
+  }
   console.log('  Ctrl+C 結束');
   console.log('');
 

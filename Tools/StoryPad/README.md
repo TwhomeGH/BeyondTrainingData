@@ -8,11 +8,11 @@
 ## 最短啟動路徑
 
 ```powershell
-# 1. 第一次連線前，用「系統管理員」PowerShell 開一次防火牆
-powershell -ExecutionPolicy Bypass -File H:\BeyondTrainingData\Tools\StoryPad\setup-firewall.ps1
-
-# 2. 啟動（也可以直接雙擊 start.cmd）
+# 1. 啟動（也可以直接雙擊 start.cmd）
 node H:\BeyondTrainingData\Tools\StoryPad\server.mjs
+
+# 2. 只有平板連不到時，才需要開防火牆（管理員 PowerShell，一次就好）
+powershell -ExecutionPolicy Bypass -File H:\BeyondTrainingData\Tools\StoryPad\setup-firewall.ps1
 ```
 
 啟動後終端機會印出：
@@ -105,10 +105,15 @@ git 自動 commit 的特性：
 ## 連不上時
 
 1. 確認 iPad 與電腦在同一個 Wi-Fi，且 Windows 網路設定為「私人」而非「公用」。
-2. 防火牆腳本是否跑過（只需一次）。
+2. 防火牆：Windows 對 `node.exe` 只在**第一次**監聽時詢問，按過「允許」就記住、不再問。
+   如果你當時按過「取消」，Windows 會建立一條 **Block** 規則而且不再詢問，之後都會靜默失敗。
+   執行 `setup-firewall.ps1` 會建立一條具名規則（只開 4321–4330、只 Private），不受這個問題影響；
+   但若存在針對 `node.exe` 的 Block 規則，它的優先權高於 Allow，需要先移除。
 3. 電腦的 IP 是否變了：看終端機印出的「平板」網址。
-4. 忘記配對碼：重啟伺服器會產生新的。
-5. 想讓所有裝置失效：刪掉 `.state/token` 再重啟。
+4. 如果終端機顯示的埠不在 4321–4330（全部被佔用時會用系統臨時埠），防火牆規則沒涵蓋到，
+   依畫面提示執行 `setup-firewall.ps1 -BasePort <該埠>`。
+5. 忘記配對碼：重啟伺服器會產生新的。
+6. 想讓所有裝置失效：刪掉 `.state/token` 再重啟。
 
 ## 出問題時看哪裡
 
