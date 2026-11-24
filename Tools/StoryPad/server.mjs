@@ -679,7 +679,7 @@ async function buildTree() {
     }
   } catch {}
   rootFiles = rootFiles.sort((a, b) => a.path.localeCompare(b.path));
-  return { dirs, rootFiles };
+  return { dirs, rootFiles, availableDirs: CONTENT_DIRS };
 }
 
 async function searchDocs(query) {

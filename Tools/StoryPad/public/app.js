@@ -533,27 +533,30 @@ function showConflict(data) {
 function askSaveAs(content) {
   const base = FILE(S.current.path).replace(/\.md$/i, '');
   const dir = S.current.path.includes('/') ? S.current.path.slice(0, S.current.path.lastIndexOf('/')) : '';
+  const dirs = dirChoices();
+  if (dir && !dirs.includes(dir)) dirs.push(dir);
+
   openSheet('另存新檔', (body) => {
-    body.append(field('檔名', 'input', `${base}-複本.md`, (input) => { input.id = 'saveas-name'; }));
-    body.append(field('位置', 'select', dir || '/', (sel) => {
+    body.append(field('資料夾', 'select', dir, (sel) => {
       sel.id = 'saveas-dir';
-      for (const name of dirChoices()) {
+      for (const name of dirs) {
         const o = document.createElement('option');
         o.value = name;
-        o.textContent = name || '/（根目錄）';
+        const label = name === '' ? '/（根目錄）' : name;
+        o.textContent = dirExists(name) ? label : `${label}（尚未建立）`;
         if (name === dir) o.selected = true;
         sel.append(o);
       }
     }));
+    body.append(field('檔名', 'input', `${base}-複本.md`, (input) => { input.id = 'saveas-name'; }));
+    body.append(pathPreviewNode('saveas-path'));
   }, [
     { label: '取消', onClick: closeSheet },
     {
       label: '建立', primary: true,
       onClick: async () => {
-        const name = $('#saveas-name').value.trim();
-        const targetDir = $('#saveas-dir').value;
-        if (!name) return toast('請輸入檔名');
-        const rel = `${targetDir ? targetDir + '/' : ''}${name.endsWith('.md') ? name : name + '.md'}`;
+        const rel = composeDocPath($('#saveas-dir').value, $('#saveas-name').value);
+        if (!rel) return toast('請輸入檔名');
         try {
           await api('/api/file', { method: 'POST', body: { path: rel, content } });
           closeSheet();
@@ -566,6 +569,14 @@ function askSaveAs(content) {
       },
     },
   ]);
+
+  const update = () => {
+    const rel = composeDocPath($('#saveas-dir').value, $('#saveas-name').value);
+    $('#saveas-path').textContent = rel ? `將建立：${rel}` : '請輸入檔名';
+  };
+  $('#saveas-dir').addEventListener('change', update);
+  $('#saveas-name').addEventListener('input', update);
+  update();
 }
 
 // ------------------------------------------------------------------ 預覽
@@ -782,9 +793,30 @@ async function openVersion(path, version) {
 // ------------------------------------------------------------------ 新增
 
 function dirChoices() {
-  const names = [''];
-  for (const dir of S.tree?.dirs || []) names.push(dir.name);
-  return names;
+  const existing = new Set((S.tree?.dirs || []).map((d) => d.name));
+  const all = S.tree?.availableDirs?.length ? S.tree.availableDirs : [...existing];
+  return ['', ...all];
+}
+
+function dirExists(name) {
+  if (!name) return true;
+  return (S.tree?.dirs || []).some((d) => d.name === name);
+}
+
+/** 把「資料夾 + 使用者輸入的檔名」組成最終路徑；沒寫 .md 就自動補。 */
+function composeDocPath(dir, rawName) {
+  const name = String(rawName || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!name) return '';
+  const withExt = name.toLowerCase().endsWith('.md') ? name : `${name}.md`;
+  return dir ? `${dir}/${withExt}` : withExt;
+}
+
+function pathPreviewNode(id) {
+  const p = document.createElement('p');
+  p.className = 'path-preview';
+  p.id = id;
+  p.textContent = '請輸入檔名';
+  return p;
 }
 
 function field(labelText, kind, value, setup) {
@@ -811,14 +843,22 @@ async function showNew() {
     templates = (await api('/api/templates')).templates;
   } catch {}
 
+  // 預設跟目前開啟的檔案同一個資料夾；沒開檔才用 Story。
+  const currentDir = S.current
+    ? (S.current.path.includes('/') ? S.current.path.slice(0, S.current.path.lastIndexOf('/')) : '')
+    : 'Story';
+  const dirs = dirChoices();
+  if (currentDir && !dirs.includes(currentDir)) dirs.push(currentDir);
+
   openSheet('新增 Markdown', (body) => {
-    body.append(field('位置', 'select', 'Story', (sel) => {
+    body.append(field('資料夾', 'select', currentDir, (sel) => {
       sel.id = 'new-dir';
-      for (const name of dirChoices()) {
+      for (const name of dirs) {
         const o = document.createElement('option');
         o.value = name;
-        o.textContent = name === '' ? '/（根目錄）' : name;
-        if (name === 'Story') o.selected = true;
+        const label = name === '' ? '/（根目錄）' : name;
+        o.textContent = dirExists(name) ? label : `${label}（尚未建立）`;
+        if (name === currentDir) o.selected = true;
         sel.append(o);
       }
     }));
@@ -827,6 +867,7 @@ async function showNew() {
       input.placeholder = '例如 第一集大綱.md';
       input.autocapitalize = 'off';
     }));
+    body.append(pathPreviewNode('new-path'));
     body.append(field('範本', 'select', '', (sel) => {
       sel.id = 'new-template';
       const none = document.createElement('option');
@@ -845,11 +886,9 @@ async function showNew() {
     {
       label: '建立', primary: true,
       onClick: async () => {
-        const name = $('#new-name').value.trim();
-        const dir = $('#new-dir').value;
+        const rel = composeDocPath($('#new-dir').value, $('#new-name').value);
         const templateId = $('#new-template').value;
-        if (!name) return toast('請輸入檔名');
-        const rel = `${dir ? dir + '/' : ''}${name.endsWith('.md') ? name : name + '.md'}`;
+        if (!rel) return toast('請輸入檔名');
         let content = '';
         if (templateId) {
           try {
@@ -868,6 +907,15 @@ async function showNew() {
       },
     },
   ]);
+
+  const update = () => {
+    const rel = composeDocPath($('#new-dir').value, $('#new-name').value);
+    $('#new-path').textContent = rel ? `將建立：${rel}` : '請輸入檔名';
+  };
+  $('#new-dir').addEventListener('change', update);
+  $('#new-name').addEventListener('input', update);
+  $('#new-name').focus();
+  update();
 }
 
 // ------------------------------------------------------------------ 選單
@@ -912,14 +960,14 @@ function askRename() {
       input.id = 'rename-name';
       input.autocapitalize = 'off';
     }));
+    body.append(pathPreviewNode('rename-path'));
   }, [
     { label: '取消', onClick: closeSheet },
     {
       label: '改名', primary: true,
       onClick: async () => {
-        const name = $('#rename-name').value.trim();
-        if (!name) return toast('請輸入檔名');
-        const to = `${dir ? dir + '/' : ''}${name.endsWith('.md') ? name : name + '.md'}`;
+        const to = composeDocPath(dir, $('#rename-name').value);
+        if (!to) return toast('請輸入檔名');
         if (to === path) return closeSheet();
         try {
           await api('/api/rename', { method: 'POST', body: { from: path, to } });
@@ -936,6 +984,13 @@ function askRename() {
       },
     },
   ]);
+
+  const update = () => {
+    const rel = composeDocPath(dir, $('#rename-name').value);
+    $('#rename-path').textContent = rel ? `將改名為：${rel}` : '請輸入檔名';
+  };
+  $('#rename-name').addEventListener('input', update);
+  update();
 }
 
 function askDelete() {

@@ -650,3 +650,41 @@ button.wide { width: 100%; }
   /* 桌機不需要點擊縮放的回饋音感 */
   button:active { transform: none; }
 }
+
+.path-preview {
+  margin: -2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+/* 桌機把底部抽屜換成中央對話框，欄位不要拉了 1800px。 */
+@media (min-width: 720px) and (hover: hover) and (pointer: fine) {
+  #sheet {
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  .sheet {
+    width: min(560px, calc(100vw - 48px));
+    max-height: 82dvh;
+    border-radius: 16px;
+    padding-bottom: 0;
+    animation: sheet-pop 0.16s ease-out;
+  }
+
+  .sheet-actions {
+    justify-content: flex-end;
+  }
+
+  .sheet-actions button {
+    flex: 0 0 auto;
+    min-width: 120px;
+  }
+
+  @keyframes sheet-pop {
+    from { transform: translateY(10px) scale(0.99); opacity: 0.7; }
+    to { transform: none; opacity: 1; }
+  }
+}
