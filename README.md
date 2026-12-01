@@ -22,10 +22,23 @@
 | --- | --- | --- |
 | `Story/`、`Characters/`、`Worldbuilding/`、`Scripts/`、`Storyboards/` | 主番劇內容（逐步擴充） | 是 |
 | `Images/`、`Assets/` | 主番劇視覺素材 | 是 |
-| `EXP-01/` | 實驗短片：資產、分鏡、產出、實驗紀錄 | 文字與圖片是；影片／音訊否 |
+| `EXP-01/` | 獨立試播短片：資產、分鏡、產出、實驗紀錄 | 文字與圖片是；影片／音訊否 |
+| `Experiments/` | **主番劇的**附屬實驗（例如 `EXP-MV-001` 概念前導） | 是 |
+| `Planning/` | 企劃層研究（例如 `Renderer.md` 的三種管線比較） | 是 |
 | `Studio/` | 共用管線：ComfyUI 工作流、範本、硬體基準 | 是 |
 | `Docs/` | 企劃文件（`work.md` 企劃草案、`workline.md` 關卡規劃） | 是 |
 | `Tools/StoryPad/` | 平板用 Markdown 編輯器 | 是（`.state/` 除外） |
+
+## 作品與實驗的界線
+
+| 類型 | 位置 | 判準 | 例子 |
+| --- | --- | --- | --- |
+| 作品 | 根目錄或主番劇目錄 | 有**自己的**角色、場景、劇本 | `EXP-01/`、`Story/` |
+| 實驗 | 所屬作品的 `Experiments/<ID>/` | 重複使用所屬作品的角色與世界觀，只驗證一個命題 | `Experiments/EXP-MV-001/` |
+
+所以 `EXP-01` 放在根目錄不是特例：它是獨立作品（自己的三名角色與五個場景），
+只是同時兼任主番劇的技術試播。反之 `EXP-MV-001` 用的是 DeepSeek 與 GPT，
+所以它屬於主番劇的實驗。
 
 ## 為什麼現在不重構成 `Works/`
 
@@ -45,6 +58,7 @@
 | 看 18 項資產的提取狀態 | `EXP-01/Assets/AssetManifest.md` |
 | 記錄實驗結果 | `EXP-01/Docs/ExperimentLog.md` |
 | 查 ComfyUI 工作流與硬體基準 | `Studio/README.md` |
+| 看三種製作管線的比較（純 AI／3D／混合） | `Planning/Renderer.md` |
 | 看番劇關卡（G01–G08） | `Docs/workline.md` |
 
 ## 素材與 git
