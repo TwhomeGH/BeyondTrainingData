@@ -61,6 +61,27 @@ denode 掃描結果：0.45 沒有角色、0.55 最佳、0.65 房間漂移。
 
 另有一起當機重開事件，原因未確認，已記入 `Studio/Baselines/Hardware.md`。
 
+### OpenBuildNet 遠端 QA（Docker，Arch 節點）
+
+第一次把關鍵幀交給 OpenBuildNet 的 `qa.frame` 檢查（`accept_qa_frame.py`，透過 `ssh build-arch` 建 image）：
+
+| 檔案 | 預期 | 實際 | 結果 |
+| --- | --- | --- | --- |
+| `S01_img2img_640x360_d0.55.png` | 640×360 | 640×360 | **通過** |
+| `S01_512x288_seed20261202.png` | 640×360 | 512×288 | **素材尺寸不符** |
+
+第二筆不是瑕疫，是**同一個資料夾混了兩種規格**，而 QA 對整批只用一個預期值。
+
+修正：關鍵幀改為依解析度分子資料夾，並在每個資料夾放 `manifest.json`（規格、來源、SHA256）。
+
+```
+Outputs/Keyframes/S01/
+  640x360/  manifest.json + 4 張
+  512x288/  manifest.json + 1 張
+```
+
+這也讓 `qa.frame` 的契約更明確：**一個資料夾一種規格**。
+
 ### 資產可靠度檢查
 
 發現兩件事，影響後續所有鏡頭：

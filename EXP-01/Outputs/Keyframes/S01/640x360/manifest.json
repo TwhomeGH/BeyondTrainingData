@@ -1,0 +1,37 @@
+{
+  "shot": "S01",
+  "project": "EXP-01",
+  "spec": {
+    "width": 640,
+    "height": 360,
+    "format": "png"
+  },
+  "generatedAt": "2026-12-02",
+  "note": "同一資料夾只放同一種規格，避免 QA 用單一尺寸檢查整批。",
+  "files": [
+    {
+      "file": "S01_640x360_seed20261202.png",
+      "experiment": "txt2img, 24 steps, cfg 6.5, seed 20261202",
+      "sha256": "0825a68782748f97e4ca2980f68fc3577d63fd3e790e2c0784d7b8b45cbf0b3a",
+      "bytes": 197409
+    },
+    {
+      "file": "S01_img2img_640x360_d0.45.png",
+      "experiment": "img2img, SCENE-03, denoise 0.45",
+      "sha256": "070892b8b26e728b6c7f456ecd96da1e8ed62a534cbcf101116e4061484d99a3",
+      "bytes": 296810
+    },
+    {
+      "file": "S01_img2img_640x360_d0.55.png",
+      "experiment": "img2img, SCENE-03, denoise 0.55（目前最佳）",
+      "sha256": "c6bbfd7a654cd4351f260f8a93420a06792a4233649f75bfe7927354f8aeb364",
+      "bytes": 295721
+    },
+    {
+      "file": "S01_img2img_640x360_d0.65.png",
+      "experiment": "img2img, SCENE-03, denoise 0.65",
+      "sha256": "9d9f40bffd5a2b6e03eaf5c67d14b0ea554f77724305ada68288be57d00868b7",
+      "bytes": 258583
+    }
+  ]
+}

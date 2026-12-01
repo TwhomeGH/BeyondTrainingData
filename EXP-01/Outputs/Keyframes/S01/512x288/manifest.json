@@ -1,0 +1,19 @@
+{
+  "shot": "S01",
+  "project": "EXP-01",
+  "spec": {
+    "width": 512,
+    "height": 288,
+    "format": "png"
+  },
+  "generatedAt": "2026-12-02",
+  "note": "低顯存測試用；不是交付規格。",
+  "files": [
+    {
+      "file": "S01_512x288_seed20261202.png",
+      "experiment": "txt2img, 24 steps, cfg 6.5, seed 20261202",
+      "sha256": "6bc8cf84e803bbc3697ece03b1531ef1feb9cf98399772b243cb5d03f36fcf80",
+      "bytes": 158010
+    }
+  ]
+}
