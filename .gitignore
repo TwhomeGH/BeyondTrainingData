@@ -10,6 +10,10 @@ EXP-01/_intake/
 # EXP-01: 交接用的二進位交換（需求文件本身在 Docs/Requests）
 EXP-01/_handoff/
 
+# Godot 灰盒專案：快取與渲染輸出
+EXP-01/Layout/**/.godot/
+EXP-01/Layout/**/out/
+
 # EXP-01: 產出物（可重生、檔案大）
 EXP-01/Outputs/**/*.png
 EXP-01/Outputs/**/*.jpg

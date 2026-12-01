@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+
+config/name="EXP01 Layout Probe"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/vsync/vsync_mode=0
+
+[rendering]
+
+renderer/rendering_method="mobile"
+textures/default_filters/use_nearest_mipmap_filter=false
