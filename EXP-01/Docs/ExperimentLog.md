@@ -4,6 +4,69 @@
 
 ---
 
+## 2026.12.02 收到規格包與模型，建立首輪測試計畫
+
+**類型**：里程碑 · **階段**：環境準備
+
+### 收到什麼
+
+| 項目 | 內容 | 處置 |
+| --- | --- | --- |
+| Agent 規格包 v0.1.0 | `AGENTS.md`、`AssetStandards.md`、`AssetRefinement.md` | 複製到 `Docs/AgentSpecs-v0.1.0/` |
+| ComfyUI 可攜包 | `ComfyUI_windows_portable_nvidia.7z`（2.05 GB） | 解壓到 `H:\ComfyUI_windows_portable` |
+| MiniMax H3 VAE | audio 577 MB、video 4.97 GB | **本輪不用**（4 GB VRAM 不可行） |
+| SD-WEBUI 舊模型 | `F:\SD-WEBUI\models` | 用 `extra_model_paths` 指向，不重複下載 |
+
+### 模型盤點（F:\SD-WEBUI）
+
+| 類別 | 檔案 | 大小 |
+| --- | --- | --- |
+| Checkpoint | Anything-v5.0-PRT-RE | 2.0 GB |
+| Checkpoint | Anything-v3.2pp-Ink | 2.0 GB |
+| Checkpoint | v1-5-pruned-emaonly | 4.07 GB |
+| VAE | animevae.pt | 785 MB |
+| LoRA | 4 個（含角色與服裝） | 37 MB～6.6 GB |
+
+缺少：ControlNet、IPAdapter、超分模型（REF-02 需要 RealESRGAN_x4plus_anime_6B，約 64 MB）。
+
+### 決策
+
+1. **首輪用 SD1.5 系列**（Anything v5.0），不嘗試 SDXL 與影片模型——4 GB VRAM 先求跑通。
+2. **第一顆鏡頭選 S01**：單人、靜態、光線單純、角色佔畫面小（廣角），一致性風險最低。
+3. **先做 REF-01 煙霧測試**（Lanczos 放大再縮回，不需任何模型），確認 ComfyUI、Python、GPU、影像 I/O 正常，再把變數留給模型。
+4. 衍生資產分三層：`Characters/Views/`（三視圖候選）、`Characters/Fixup/`（內容修正）、`Refined/`（畫質實驗）。
+5. 不大量下載：先量測，再決定是否需要 ControlNet／IPAdapter。
+
+### OpenBuildNet 交接
+
+`F:\OpenBuildNet\TODO.md` 第 77 行：兩鏡 CPU 派工與校驗已完成，下一步就是 Windows 節點單鏡低顯存量測。
+本輪輸出要能直接變成任務描述：輸入資產雜湊、工作流版本、模型依賴、資源需求、超時、輸出規格、驗收狀態。
+
+### 首測結果（同日）
+
+| 實驗 | 耗時 | 峰值 VRAM | 結論 |
+| --- | --- | --- | --- |
+| REF-01 Lanczos | 0.8 s | 2,653 MiB | ComfyUI、Python、GPU、I/O 正常 |
+| S01 txt2img 512×288 | 26.2 s | 3,349 MiB | 能跑，但忽略場景與道具 |
+| S01 txt2img 640×360 | 35.0 s | 3,515 MiB | 同上，剩餘 VRAM 只約 580 MiB |
+| S01 img2img（場景為底） | 未量測 | 未量測 | 視覺接近分鏡，但需重跑補量測 |
+
+**結論：純文字提示不可用；以場景主圖為底的 img2img 才留得住空間與光源。**
+仍缺角色身份控制（無 IPAdapter／ControlNet），且資產帶有 OiiOii 浮水印。
+
+另有一起當機重開事件，原因未確認，已記入 `Studio/Baselines/Hardware.md`。
+
+### 下一步
+
+- [x] ComfyUI 啟動與 `torch.cuda.is_available()`
+- [x] REF-01 煙霧測試（無模型）
+- [x] S01 關鍵幀初測（512／640）
+- [ ] 關掉模擬器後重跑 img2img，補齊耗時與峰值 VRAM
+- [ ] 處理浮水印
+- [ ] CHAR-01 三視圖候選
+
+---
+
 ## 2026.12.01 資產提取（8 / 18）與匯入事故
 
 **類型**：事故 · **階段**：本地封存

@@ -20,12 +20,25 @@
 
 ## 目前狀態
 
-- 尚未建立任何工作流。
-- 硬體：GTX 1650（VRAM 待確認，規格為 4GB），其餘環境待探測。
-- 第一個目標：跑通 EXP-01 的單顆鏡頭（深夜工作室打字）。
+| 項目 | 值 |
+| --- | --- |
+| ComfyUI | 0.34.0 portable，`H:\ComfyUI_windows_portable` |
+| PyTorch / CUDA | 2.13.0+cu130 / CUDA 13.0 |
+| 模型來源 | `F:\SD-WEBUI\models`，經 `extra_model_paths.yaml` 掛載，**未複製** |
+| 可用 checkpoint | Anything-v5.0-PRT-RE、Anything-v3.2pp-Ink、v1-5-pruned-emaonly |
+| VAE | animevae.pt |
+| 尚缺 | ControlNet、IPAdapter、超分模型（RealESRGAN_x4plus_anime_6B，約 64 MB） |
+
+工作流：
+
+| 檔案 | 用途 | 驗證狀態 |
+| --- | --- | --- |
+| `keyframe_sd15_txt2img_512x288_v1.json` | 文字生圖，最低成本煙霧測試 | 已跑通，品質不足 |
+| `keyframe_sd15_txt2img_640x360_v1.json` | 同上，較大尺寸 | 已跑通，品質不足 |
+| `keyframe_sd15_img2img_scene_640x360_v1.json` | 以場景主圖為底 | 有輸出，**缺量測** |
 
 ## 下一步
 
-1. 探測環境：`nvidia-smi`、ComfyUI 版本、PyTorch／CUDA、可用 VRAM。
-2. 把結果寫進 `Baselines/Hardware.md`。
-3. 依實測 VRAM 選模型，不要先買／先下載大模型。
+1. 關閉模擬器與虛擬顯示器，量測乾淨的 VRAM baseline。
+2. 重跑 img2img 並補齊耗時、峰值 VRAM、RAM。
+3. 決定是否需要下載 ControlNet（約 1–2 GB）或 IPAdapter。

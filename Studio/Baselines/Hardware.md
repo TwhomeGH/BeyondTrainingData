@@ -9,6 +9,8 @@
 | 驅動 | 621.24（Win32 回報 32.0.16.2124） |
 | OS | Windows 11 專業版 |
 | Python | 3.10.11（`%LOCALAPPDATA%\Programs\Python\Python310`） |
+| ComfyUI | 0.34.0 portable，Python 3.13.14 embedded |
+| PyTorch / CUDA | 2.13.0+cu130 / CUDA 13.0 |
 
 ## 關鍵限制
 
@@ -44,9 +46,23 @@ while ($true) { nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,
 | Image-to-Video（SVD 類） | 4 GB 大概率不足 | 先量測，不行就改用更小的模型或縮短幀數 |
 | 低階 I2V（AnimateDiff-Lightning 類） | 可能可行，解析度與幀數受限 | 以 512×288、14–25 幀為起點 |
 
+## 實測讀數
+
+| 時機 | `memory.used` | 備註 |
+| --- | --- | --- |
+| ComfyUI 未啟動，模擬器開著 | 2,548 MiB | 可用只剩 1.5 GB |
+| ComfyUI 啟動後、生成前 | 2,630 MiB | `vram_free` 3.46 GB |
+| SD1.5 640×360 生成中 | **3,515 MiB** | 剩約 580 MiB |
+| 重新開機後、未跑生成 | 1,629 MiB | 模擬器關閉後的 baseline |
+
+## 事故紀錄
+
+2026.12.02 凌晨在 4 GB VRAM 幾乎用滿的情況下整台機器當機並重開。
+原因未確認；下次執行前先確認 baseline，必要時加 `--disable-cuda-malloc`。
+
 ## 待補
 
-- [ ] ComfyUI 是否已安裝、版本與路徑
-- [ ] PyTorch 版本、CUDA 版本、`torch.cuda.is_available()`
-- [ ] 已下載的模型清單（檔名、大小、SHA256 前 12）
-- [ ] 關閉模擬器後的實際可用 VRAM
+- [x] ComfyUI 是否已安裝、版本與路徑（0.34.0，`H:\ComfyUI_windows_portable`）
+- [x] PyTorch 版本、CUDA 版本、`torch.cuda.is_available()`（2.13.0+cu130，True）
+- [x] 已下載的模型清單（見 `Studio/README.md`）
+- [ ] 關閉模擬器後的 baseline（已量得 1,629 MiB，待正式記錄）

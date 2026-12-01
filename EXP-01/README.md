@@ -56,7 +56,7 @@
 | 場景多視圖 | 已交付 |
 | 純文字分鏡設計 | 已交付（5 張文字卡，尚未提取） |
 | 本地資產封存 | **進行中（17 / 18）** |
-| ComfyUI 工作流驗證 | 待執行 |
+| ComfyUI 工作流驗證 | **進行中**（SD1.5 首測完成，見 `Docs/Runs/2026-12-02_S01-keyframe.md`） |
 | 分鏡影片生成 | 待執行 |
 | 後期剪輯與音訊整合 | 待執行 |
 
@@ -99,11 +99,15 @@ node EXP-01\Assets\intake.mjs --apply
 ```
 EXP-01/
   Assets/
-    Characters/          3 張角色主圖
-    Scenes/              5 張場景主圖
+    Characters/          3 張角色主圖（原始，唯讀）
+      Fixup/             修正版：白底、色偏、局部修補
+      Views/             三視圖補充：front／side90／back／face
+    Scenes/              5 張場景主圖（缺 SCENE-05）
     SceneMultiViews/     5 張場景多視圖
+    Refined/             畫質修復實驗（REF-00～05）
     AssetManifest.md     18 項資產的索引（含 URI、尺寸、雜湊）
     Checksums.sha256     完整 SHA256，可用來驗證檔案
+    intake.mjs           安全匯入工具（預覽優先，不覆寫）
   Scripts/
     OriginalScript.md    原始劇本（尚未取得）
   Storyboard/
@@ -122,6 +126,7 @@ EXP-01/
     Final/               定版輸出（不進 git，定版另存 Releases/）
   Docs/
     ExperimentLog.md     實驗紀錄與決策
+    AgentSpecs-v0.1.0/   美術規格與修復規格（外部 agent 交付）
   _intake/               剛下載的原始檔案，整理後清空（不進 git）
   README.md
 ```
@@ -193,7 +198,8 @@ EXP-01/
 
 ## 下一步
 
-1. 重新下載 10 張遺失圖片到 `_intake/`，比對 `Assets/Checksums.sha256`（名單見 `AssetManifest.md`）。
-2. 依 `Storyboard/ReferenceMatrix.md` 修正引用缺口（S04、S08、S10）。
-3. 探測 ComfyUI 環境，寫入 `Studio/Baselines/Hardware.md`。
-4. 選一顆鏡頭做最小可行性測試。
+1. 重新下載 1 張遺失圖片（`CH01-SCENE-05_祖母房間.jpg`）到 `_intake/`，執行 `Assets/intake.mjs`。
+2. 補齊 img2img 的耗時與 VRAM 量測（關掉模擬器後重跑）。
+3. 處理浮水印（13 張資產都有，見 `Assets/Characters/Fixup/`）。
+4. CHAR-01 三視圖（`Assets/Characters/Views/`）。
+5. 決定是否下載 ControlNet／IPAdapter，再談 I2V。
