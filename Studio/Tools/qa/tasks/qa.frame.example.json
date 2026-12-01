@@ -1,0 +1,11 @@
+{
+  "type": "qa.frame",
+  "input": {
+    "frame.b64": "<base64 of the PNG bytes>",
+    "source.sha256": "<sha256 of the same bytes>"
+  },
+  "qa": { "expect": { "width": 640, "height": 360 } },
+  "command": ["python3", "qa.py"],
+  "artifact": "frame.json",
+  "timeout_seconds": 30
+}

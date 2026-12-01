@@ -1,0 +1,11 @@
+{
+  "type": "qa.sequence",
+  "input": {
+    "sequence.webp.b64": "<base64 of the animated webp>",
+    "source.sha256": "<sha256 of the same bytes>"
+  },
+  "qa": { "expect": { "width": 512, "height": 288, "frames": 14, "max_diff": 40 } },
+  "command": ["python3", "qa.py"],
+  "artifact": "sequence.json",
+  "timeout_seconds": 60
+}
