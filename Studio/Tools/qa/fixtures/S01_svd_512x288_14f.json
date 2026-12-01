@@ -1,0 +1,20 @@
+{
+  "name": "S01_svd_512x288_14f",
+  "input": {
+    "source": "EXP-01/Outputs/Video/S01/S01_svd_512x288_14f.webp",
+    "frames": 14,
+    "width": 512,
+    "height": 288
+  },
+  "expect": {
+    "frames": 14,
+    "spec": { "width": 512, "height": 288 },
+    "mean_abs_diff": 15.38,
+    "max_abs_diff": 36.53,
+    "per_frame_diff": [26.81, 19.04, 36.53, 20.51, 14.59, 13.83, 10.64, 9.71, 13.39, 9.53, 11.23, 6.92, 7.16],
+    "blank_frames": [],
+    "errors": []
+  },
+  "tolerance": 0.5,
+  "notes": "前 3 幀跳動最大（26.8／19.0／36.5），是模型定型階段；剪輯時建議多生 3–4 幀再裁掉開頭。"
+}
