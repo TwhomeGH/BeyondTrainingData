@@ -117,6 +117,27 @@
 - 尺寸必須是偶數，否則 `yuv420p` 會失敗。
 - **容器需要 `ffmpeg` 與 `ffprobe`**，目前的 `py3-pillow` image 不夠。
 
+### `clip.kenburns`
+
+單張靜圖 → 緩慢推近／拉遠。不經過任何模型，可在 CPU 上跑。
+
+```json
+{
+  "type": "clip.kenburns",
+  "input": { "image.b64": "...", "source.sha256": "..." },
+  "clip": { "fps": 6, "duration": 2.333, "zoom": 1.08 },
+  "command": ["python3", "kenburns.py"],
+  "artifact": "clip.json",
+  "timeout_seconds": 60
+}
+```
+
+輸出與 `clip.encode` 相同（`probe`、`verdict`、`errors`），另加 `input.zoom`。
+
+實測（S01、640×360、14 幀 @6fps、zoom 1.08）：耗時約 0.3 秒，相鄰幀平均差 4.28。
+
+注意：用 `crop` 的 `n` 逐幀変化不會生效（實測差値 0.01）；必須用 `zoompan` 的 `on`。
+
 ## 通用規則
 
 1. **一個資料夾／一個 task 一種規格。** 混規格會讓 expected 失去意義。
