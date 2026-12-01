@@ -76,6 +76,47 @@
 | `blank_frames` | 灰階標準差 < 3 的幀 |
 | `errors` | 尺寸不一致、幀數不符、檔案損壞等；非空即失敗 |
 
+### `clip.encode`
+
+將影格序列編成 H.264 mp4，並用 ffprobe 驗回幀數、尺寸與時長。
+
+```json
+{
+  "type": "clip.encode",
+  "input": { "frames": ["frame00000000.png", "frame00000001.png"] },
+  "clip": { "fps": 12, "crf": 18, "pix_fmt": "yuv420p" },
+  "command": ["python3", "encode.py"],
+  "artifact": "clip.json",
+  "timeout_seconds": 120
+}
+```
+
+輸出：
+
+```json
+{
+  "type": "clip.encode",
+  "input": { "frames": 24, "fps": 12.0 },
+  "output": { "file": "...", "bytes": 23104, "sha256": "8e03..." },
+  "probe": { "width": 640, "height": 360, "frames": 24, "avg_frame_rate": "12/1", "duration": 2.0 },
+  "verdict": "通過",
+  "errors": []
+}
+```
+
+| 欄位 | 規則 |
+| --- | --- |
+| `verdict` | `通過` 或 `失敗` |
+| `probe.frames` | 必須等於輸入幀數 |
+| `probe.duration` | 必須接近 `frames / fps`（容差 0.15 秒） |
+| `input.frames` | 以資料夾內實際檔案數為準，不看命名 |
+
+實作細節：
+
+- 影格編號必須連號（`frame00000000.png`、`f000.png` 皆可），否則先改名再編。
+- 尺寸必須是偶數，否則 `yuv420p` 會失敗。
+- **容器需要 `ffmpeg` 與 `ffprobe`**，目前的 `py3-pillow` image 不夠。
+
 ## 通用規則
 
 1. **一個資料夾／一個 task 一種規格。** 混規格會讓 expected 失去意義。

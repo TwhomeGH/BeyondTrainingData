@@ -1,0 +1,8 @@
+{
+  "type": "clip.encode",
+  "input": { "frames": ["frame00000000.png", "frame00000001.png"] },
+  "clip": { "fps": 12, "crf": 18, "pix_fmt": "yuv420p" },
+  "command": ["python3", "encode.py"],
+  "artifact": "clip.json",
+  "timeout_seconds": 120
+}
