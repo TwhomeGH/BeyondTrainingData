@@ -29,9 +29,9 @@
 | `Characters/` | 3 | 原始主圖（缺三視圖） |
 | `Scenes/` | 4 | 原始主圖，缺祖母房間 |
 | `SceneMultiViews/` | 5 | 原始多視圖 |
-| `Characters/Views/` | 0 | 待產出（CHAR-01 優先） |
-| `Characters/Fixup/` | 0 | 待處理 |
-| `Refined/` | 0 | 待實驗（REF-00～02） |
+| `Characters/Views/` | 3 | v0.2.0 設定圖（正面／側面／背面＋大臉），待切為單視角 |
+| `Characters/Fixup/` | 0 | 待處理（場景浮水印、CHAR-01 年齡標註） |
+| `Refined/` | 1 | REF-01 對照組完成；REF-02 需下載超分模型 |
 
 ## 相關文件
 

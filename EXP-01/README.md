@@ -51,7 +51,7 @@
 | 項目 | 狀態 |
 | --- | --- |
 | 劇本設計 | 已交付 |
-| 角色資產設計 | 已交付 |
+| 角色資產設計 | 已交付（v0.2.0 三視圖設定圖 ×3，見 `Assets/Characters/Views/`） |
 | 場景資產設計 | 已交付 |
 | 場景多視圖 | 已交付 |
 | 純文字分鏡設計 | 已交付（5 張文字卡，尚未提取） |
@@ -198,8 +198,8 @@ EXP-01/
 
 ## 下一步
 
-1. 重新下載 1 張遺失圖片（`CH01-SCENE-05_祖母房間.jpg`）到 `_intake/`，執行 `Assets/intake.mjs`。
+1. 把三張 v0.2.0 設定圖切成單視角參考（`Assets/Characters/Views/README.md`）。
 2. 補齊 img2img 的耗時與 VRAM 量測（關掉模擬器後重跑）。
-3. 處理浮水印（13 張資產都有，見 `Assets/Characters/Fixup/`）。
-4. CHAR-01 三視圖（`Assets/Characters/Views/`）。
+3. 處理場景浮水印（角色設定圖本身沒有浮水印，問題在場景類）。
+4. 重新下載 `CH01-SCENE-05_祖母房間.jpg`。
 5. 決定是否下載 ControlNet／IPAdapter，再談 I2V。
