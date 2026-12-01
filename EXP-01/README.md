@@ -55,14 +55,17 @@
 | 場景資產設計 | 已交付 |
 | 場景多視圖 | 已交付 |
 | 純文字分鏡設計 | 已交付（5 張文字卡，尚未提取） |
-| 本地資產封存 | **下一步** |
+| 本地資產封存 | **進行中（8 / 18）** |
 | ComfyUI 工作流驗證 | 待執行 |
 | 分鏡影片生成 | 待執行 |
 | 後期剪輯與音訊整合 | 待執行 |
 
 ## 資產提取清單
 
-**0 / 18 項**（明細與檔名見 `Assets/AssetManifest.md`）
+**8 / 18 項**（明細與雜湊見 `Assets/AssetManifest.md`）
+
+已提取：5 份文字卡 ＋ 3 張圖片（主角、祖母、祖母房間多視圖）。
+缺少 10 張：父親主圖、五張場景主圖、四張多視圖（2026.12.01 匯入事故，見 `Docs/ExperimentLog.md`）。
 
 | 類別 | 數量 | 用途 |
 | --- | --- | --- |
@@ -85,14 +88,17 @@ EXP-01/
     Characters/          3 張角色主圖
     Scenes/              5 張場景主圖
     SceneMultiViews/     5 張場景多視圖
-    AssetManifest.md     18 項資產的索引（含雜湊與用途）
+    AssetManifest.md     18 項資產的索引（含 URI、尺寸、雜湊）
+    Checksums.sha256     完整 SHA256，可用來驗證檔案
   Scripts/
-    OriginalScript.md    原始劇本／創作說明
+    OriginalScript.md    原始劇本（尚未取得）
   Storyboard/
+    00_Index.md          整體資訊・資產清單・存放說明（權威索引）
     Shots_01-06.md
     Shots_07-12.md
     Shots_13-17.md
     Shots_18-22.md
+    ReferenceMatrix.md   22 顆鏡頭 × 引用資產對照表
   Workflows/
     ComfyUI/             本次實驗凍結的工作流副本
   Outputs/
@@ -173,8 +179,7 @@ EXP-01/
 
 ## 下一步
 
-1. 把 13 張原圖與 5 份文字卡放進 `_intake/`。
-2. 整理成上表結構，建立 `AssetManifest.md`。
-3. 核對 22 顆鏡頭的資產引用。
-4. 探測 ComfyUI 環境，寫入 `Studio/Baselines/Hardware.md`。
-5. 選一顆鏡頭做最小可行性測試。
+1. 重新下載 10 張遺失圖片到 `_intake/`，比對 `Assets/Checksums.sha256`（名單見 `AssetManifest.md`）。
+2. 依 `Storyboard/ReferenceMatrix.md` 修正引用缺口（S04、S08、S10）。
+3. 探測 ComfyUI 環境，寫入 `Studio/Baselines/Hardware.md`。
+4. 選一顆鏡頭做最小可行性測試。
