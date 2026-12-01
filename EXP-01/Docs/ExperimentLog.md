@@ -49,10 +49,11 @@
 | REF-01 Lanczos | 0.8 s | 2,653 MiB | ComfyUI、Python、GPU、I/O 正常 |
 | S01 txt2img 512×288 | 26.2 s | 3,349 MiB | 能跑，但忽略場景與道具 |
 | S01 txt2img 640×360 | 35.0 s | 3,515 MiB | 同上，剩餘 VRAM 只約 580 MiB |
-| S01 img2img（場景為底） | 未量測 | 未量測 | 視覺接近分鏡，但需重跑補量測 |
+| S01 img2img（場景為底） | 27.9–31.0 s | 3,318–3,490 MiB | **denoise 0.55 為平衡點**：房間留得住，人也出現 |
 
 **結論：純文字提示不可用；以場景主圖為底的 img2img 才留得住空間與光源。**
-仍缺角色身份控制（無 IPAdapter／ControlNet），且資產帶有 OiiOii 浮水印。
+denode 掃描結果：0.45 沒有角色、0.55 最佳、0.65 房間漂移。
+仍缺角色身份與姿勢控制（無 IPAdapter／ControlNet），且場景資產帶有 OiiOii 浮水印。
 
 另有一起當機重開事件，原因未確認，已記入 `Studio/Baselines/Hardware.md`。
 
