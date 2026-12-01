@@ -1,0 +1,13 @@
+{
+  "1": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": "Anything-v5.0-PRT-RE.safetensors" } },
+  "2": { "class_type": "ControlNetLoader", "inputs": { "control_net_name": "control_v11f1p_sd15_depth.pth" } },
+  "3": { "class_type": "LoadImage", "inputs": { "image": "godot_frame12.png" } },
+  "4": { "class_type": "LoadImage", "inputs": { "image": "godot_depth12.png" } },
+  "5": { "class_type": "CLIPTextEncode", "inputs": { "text": "deep night, small home studio interior, light wood desk, black monitor glowing cold blue with code, keyboard, warm desk lamp, dark roller blind over night city window on the left, white door half open on the right with warm hallway light, japanese anime film style, hand-painted background, detailed shadows, no people", "clip": ["1", 1] } },
+  "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "lowres, text, watermark, signature, people, character, bright daylight, oversaturated, blurry, low contrast", "clip": ["1", 1] } },
+  "7": { "class_type": "ControlNetApplyAdvanced", "inputs": { "positive": ["5", 0], "negative": ["6", 0], "control_net": ["2", 0], "image": ["4", 0], "strength": 0.85, "start_percent": 0.0, "end_percent": 1.0 } },
+  "8": { "class_type": "VAEEncode", "inputs": { "pixels": ["3", 0], "vae": ["1", 2] } },
+  "9": { "class_type": "KSampler", "inputs": { "model": ["1", 0], "positive": ["7", 0], "negative": ["7", 1], "latent_image": ["8", 0], "seed": 20261202, "steps": 24, "cfg": 6.5, "sampler_name": "dpmpp_2m", "scheduler": "karras", "denoise": 0.7 } },
+  "10": { "class_type": "VAEDecode", "inputs": { "samples": ["9", 0], "vae": ["1", 2] } },
+  "11": { "class_type": "SaveImage", "inputs": { "images": ["10", 0], "filename_prefix": "godot_cn_depth" } }
+}
