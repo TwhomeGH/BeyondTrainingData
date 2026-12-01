@@ -7,6 +7,9 @@ _site/
 # EXP-01: 剛下載、尚未整理的原始檔
 EXP-01/_intake/
 
+# EXP-01: 交接用的二進位交換（需求文件本身在 Docs/Requests）
+EXP-01/_handoff/
+
 # EXP-01: 產出物（可重生、檔案大）
 EXP-01/Outputs/**/*.png
 EXP-01/Outputs/**/*.jpg
