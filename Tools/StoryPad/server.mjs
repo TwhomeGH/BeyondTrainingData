@@ -30,6 +30,8 @@ const TEMPLATE_DIR = path.join(TOOL_DIR, 'templates');
 
 /** 可被編輯／瀏覽的內容目錄。不在這份清單裡的路徑一律拒絕。 */
 const CONTENT_DIRS = [
+  'EXP-01',
+  'Studio',
   'Story',
   'Characters',
   'Planning',
@@ -46,7 +48,7 @@ const CONTENT_DIRS = [
   'Archive',
 ];
 /** 可作為 <img src> 被讀取的目錄（唯讀）。 */
-const MEDIA_DIRS = new Set(['Images', 'Characters', 'Assets', 'Storyboards', 'Releases']);
+const MEDIA_DIRS = new Set(['Images', 'Characters', 'Assets', 'Storyboards', 'Releases', 'EXP-01']);
 const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif']);
 
 const DEFAULT_CONFIG = {

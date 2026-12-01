@@ -4,6 +4,29 @@ Tools/StoryPad/.state/
 # Build output from changelogkit export
 _site/
 
+# EXP-01: 剛下載、尚未整理的原始檔
+EXP-01/_intake/
+
+# EXP-01: 產出物（可重生、檔案大）
+EXP-01/Outputs/**/*.png
+EXP-01/Outputs/**/*.jpg
+EXP-01/Outputs/**/*.jpeg
+EXP-01/Outputs/**/*.webp
+EXP-01/Outputs/**/*.mp4
+EXP-01/Outputs/**/*.mov
+EXP-01/Outputs/**/*.webm
+EXP-01/Outputs/**/*.wav
+EXP-01/Outputs/**/*.mp3
+EXP-01/Outputs/**/*.flac
+
+# 模型權重不進 git
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.gguf
+*.onnx
+
 # Editor / OS noise
 node_modules/
 .playwright-mcp/
