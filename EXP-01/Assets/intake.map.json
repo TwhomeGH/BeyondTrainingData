@@ -1,0 +1,20 @@
+{
+  "note": "匯入對照表。kind/name/view 三個欄位對應 Oii 匯出的檔名：一切都在規劃中-<kind>-<name>-<view>.<ext>。sha256 與 w/h 是原始檔的實測值，用來確認重下載的是同一張。",
+  "assets": [
+    { "id": "CH01-CHAR-01", "kind": "角色", "name": "主角", "view": "主圖", "dir": "Characters", "w": 2048, "h": 1536, "ext": "jpg", "sha256": "ae5859c29213934394f3b9ec6f98360ba4a043b41dd3674fda7116f005741429" },
+    { "id": "CH01-CHAR-02", "kind": "角色", "name": "父親", "view": "主圖", "dir": "Characters", "w": 2048, "h": 1536, "ext": "png", "sha256": "1d567f360df696a5ce56e55a699a131f48b52d223064ccfc7d8ec92d801d118c" },
+    { "id": "CH01-CHAR-03", "kind": "角色", "name": "祖母", "view": "主圖", "dir": "Characters", "w": 2048, "h": 1536, "ext": "png", "sha256": "a3e9d59fe9527866dca9437aafb8903c77ad6401efecd30bb931f2dc297e43cb" },
+
+    { "id": "CH01-SCENE-01", "kind": "場景", "name": "家庭客廳", "view": "主圖", "dir": "Scenes", "w": 2048, "h": 1152, "ext": "jpg", "sha256": "7dc81d4eb0fb4e6f80bb5e7829a7734cad702be3398cb4bc4a47a0bbb43b00cd" },
+    { "id": "CH01-SCENE-02", "kind": "場景", "name": "照護走廊", "view": "主圖", "dir": "Scenes", "w": 2048, "h": 1152, "ext": "png", "sha256": "bad13c6a98bff62a0e10157b4d74116802dd3dd9c8cf8711645feb45c552090a" },
+    { "id": "CH01-SCENE-03", "kind": "場景", "name": "居家工作室", "view": "主圖", "dir": "Scenes", "w": 2048, "h": 1152, "ext": "png", "sha256": "a0aa28e9556f5e946c9dd7a7a9388c9c5ecb1d607d0215c3da497fb949a59819" },
+    { "id": "CH01-SCENE-04", "kind": "場景", "name": "狹小的休息房間", "view": "主圖", "dir": "Scenes", "w": 2048, "h": 1152, "ext": "png", "sha256": "121f7be8cb9cab6f7585635f3dcc1c3e92a071b635262cf724e8abb043697c24" },
+    { "id": "CH01-SCENE-05", "kind": "場景", "name": "祖母房間", "view": "主圖", "dir": "Scenes", "w": 2048, "h": 1152, "ext": "jpg", "sha256": "aceb05fea4455ac0b0d039c3e88d7367bba023f8e69fc89e0c9676b778493978" },
+
+    { "id": "CH01-MV-01", "kind": "場景", "name": "家庭客廳", "view": "多視圖", "dir": "SceneMultiViews", "w": 2048, "h": 1152, "ext": "jpg", "sha256": "2aafd76d32fae8468201c68088a66dc1de2f57719dadf3ee75974850640cda79" },
+    { "id": "CH01-MV-02", "kind": "場景", "name": "照護走廊", "view": "多視圖", "dir": "SceneMultiViews", "w": 2048, "h": 1152, "ext": "jpg", "sha256": "e769bf0f5b0511d7ed1593b102e6790578ee50bbdc17a3e71e5cbd58a891e45d" },
+    { "id": "CH01-MV-03", "kind": "場景", "name": "居家工作室", "view": "多視圖", "dir": "SceneMultiViews", "w": 2048, "h": 1152, "ext": "jpg", "sha256": "a04aea84dac0d5dba1b4891f76c659d83a0a507cc1bdafa1891d16e8f5f3de08" },
+    { "id": "CH01-MV-04", "kind": "場景", "name": "狹小的休息房間", "view": "多視圖", "dir": "SceneMultiViews", "w": 2048, "h": 1152, "ext": "jpg", "sha256": "c39516c77837db76fbd063ee6e9323e25dbfd315b7358afbe7bae7316d6033b7" },
+    { "id": "CH01-MV-05", "kind": "場景", "name": "祖母房間", "view": "多視圖", "dir": "SceneMultiViews", "w": 2048, "h": 1152, "ext": "jpg", "sha256": "3a42ba0cb58545cc5d314fa96187824dfa29c9582ceeb052ee46d80bea32f5d0" }
+  ]
+}

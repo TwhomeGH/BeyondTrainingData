@@ -80,6 +80,21 @@
 2. 文字卡完整複製成 Markdown，保留原始內容與順序，不改寫措辭。
 3. 第五張（資產索引）是權威來源：它規定每個 URI 對應哪個檔案、用在哪幾顆鏡頭。
 
+### 匯入工具
+
+```powershell
+# 預覽：列出「來源 → 目標」與問題，不動任何檔案
+node EXP-01\Assets\intake.mjs
+
+# 實際匯入：複製 → 驗證 → 改名 → 才刪來源
+node EXP-01\Assets\intake.mjs --apply
+```
+
+- 對照表：`Assets/intake.map.json`（含預期尺寸與 SHA256）
+- 目標已存在就**跳過**，永不覆寫；同名但內容不同也不覆寫
+- 雜湊不符會擋下，確認是同一張後才加 `--force`
+- 每次匯入寫一行到 `Assets/intake.log`
+
 ## 目錄結構
 
 ```
