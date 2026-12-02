@@ -1,0 +1,21 @@
+{
+  "shot": "S15",
+  "source": "Outputs/Keyframes/LivingRoom/LR_father_inpaint_openpose_720.png",
+  "crop": [
+    170,
+    130,
+    420,
+    236
+  ],
+  "clip": {
+    "fps": 24,
+    "duration": 4.0,
+    "zoom": 1.04,
+    "ease": true
+  },
+  "expect": {
+    "width": 640,
+    "height": 360
+  },
+  "output": "Outputs/Video/S15/S15_2.5d_640x360_4s.mp4"
+}

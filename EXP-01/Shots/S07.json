@@ -1,0 +1,27 @@
+{
+  "shot": "S07",
+  "source": "Outputs/Keyframes/LivingRoom/LR_two_720_v1.png",
+  "crop": [
+    140,
+    100,
+    1000,
+    563
+  ],
+  "clip": {
+    "fps": 24,
+    "duration": 4.0,
+    "zoom": 1.05,
+    "pan": [
+      0.45,
+      0.5,
+      0.52,
+      0.5
+    ],
+    "ease": true
+  },
+  "expect": {
+    "width": 640,
+    "height": 360
+  },
+  "output": "Outputs/Video/S07/S07_2.5d_640x360_4s.mp4"
+}
