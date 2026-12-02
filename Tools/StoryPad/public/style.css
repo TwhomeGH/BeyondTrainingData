@@ -780,3 +780,62 @@ button.wide { width: 100%; }
 .asset-note {
   padding: 0 2px 2px;
 }
+
+/* 素材資料夾：一行縮圖 + 名稱，點進去才是縮圖牆。 */
+.asset-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 2px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.group-thumb {
+  width: 64px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #000;
+  flex: none;
+}
+
+.group-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.thumb {
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.thumb img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #000;
+  display: block;
+}
+
+.image-view {
+  width: 100%;
+  border-radius: 8px;
+  background: #000;
+}

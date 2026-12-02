@@ -188,4 +188,5 @@ Tools/StoryPad/
 | --- | --- |
 | `GET /api/assets` | 回傳 `totals`（幾顆／幾秒）、`shots`（逐顆狀態與影片路徑）、`groups`（其餘素材目錄） |
 | `GET /media?path=…` | 唯一媒體入口，支援 `Range` |
+| `GET /thumb?path=…&w=320` | 縮圖（ffmpeg 抽帧，快取到 `.state/thumbs`，冷啟動约 140ms） |
 | `GET /api/tree` | Markdown 目錄樹（原功能） |

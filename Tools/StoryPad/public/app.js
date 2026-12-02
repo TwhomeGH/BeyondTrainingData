@@ -704,6 +704,54 @@ function mediaUrl(path) {
   return `/media?path=${encodeURIComponent(path)}`;
 }
 
+function thumbUrl(path, width = 320) {
+  return `/thumb?path=${encodeURIComponent(path)}&w=${width}`;
+}
+
+/** 一個資料夾的圖片縮圖牆。 */
+function showGroup(group) {
+  openSheet(group.label, (body) => {
+    const grid = document.createElement('div');
+    grid.className = 'thumb-grid';
+    group.files.forEach((file, index) => {
+      const btn = document.createElement('button');
+      btn.className = 'thumb';
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.alt = file.name;
+      img.src = thumbUrl(file.path, 320);
+      btn.append(img);
+      btn.addEventListener('click', () => showImage(group, index));
+      grid.append(btn);
+    });
+    body.append(grid);
+  }, [
+    { label: '返回清單', onClick: showAssets },
+    { label: '關閉', onClick: closeSheet },
+  ]);
+}
+
+/** 單張全尺寸檢視，可左右翻。 */
+function showImage(group, index) {
+  const file = group.files[index];
+  openSheet(file.name, (body) => {
+    const img = document.createElement('img');
+    img.className = 'image-view';
+    img.src = mediaUrl(file.path);
+    img.alt = file.name;
+    body.append(img);
+
+    const meta = document.createElement('div');
+    meta.className = 'muted small';
+    meta.textContent = `${index + 1} / ${group.files.length} · ${Math.round(file.bytes / 1024)} KB`;
+    body.append(meta);
+  }, [
+    { label: '上一張', onClick: () => showImage(group, (index - 1 + group.files.length) % group.files.length) },
+    { label: '下一張', onClick: () => showImage(group, (index + 1) % group.files.length) },
+    { label: '返回', onClick: () => showGroup(group) },
+  ]);
+}
+
 /** 單顆鏡頭的播放器；抽廃內容換成播放器，返回時回到清單。 */
 function playShot(shot) {
   openSheet(`${shot.id} · ${shot.seconds}s`, (body) => {
@@ -809,22 +857,33 @@ async function showAssets() {
       body.append(row);
     }
 
-    const others = data.groups.filter((g) => !g.files.some((f) => f.media === 'video'));
+    const others = data.groups.filter((g) => !g.files.some((f) => f.media === 'video') && g.files.length);
     if (others.length) {
       const h = document.createElement('h3');
       h.className = 'section-title';
-      h.textContent = '其他素材（圖片）';
+      h.textContent = '素材（' + others.length + ' 個資料夾）';
       body.append(h);
       for (const g of others) {
-        const row = document.createElement('div');
-        row.className = 'asset-group';
-        const name = document.createElement('span');
-        name.textContent = g.dir;
+        const btn = document.createElement('button');
+        btn.className = 'asset-group';
+
+        const thumb = document.createElement('img');
+        thumb.className = 'group-thumb';
+        thumb.loading = 'lazy';
+        thumb.alt = '';
+        thumb.src = `/thumb?path=${encodeURIComponent(g.files[0].path)}&w=160`;
+
+        const text = document.createElement('span');
+        text.className = 'group-text';
+        text.textContent = g.dir;
+
         const count = document.createElement('span');
         count.className = 'muted small';
-        count.textContent = `${g.fileCount} 張`;
-        row.append(name, count);
-        body.append(row);
+        count.textContent = `${g.fileCount}`;
+
+        btn.append(thumb, text, count);
+        btn.addEventListener('click', () => showGroup(g));
+        body.append(btn);
       }
     }
   }, [{ label: '關閉', onClick: closeSheet }]);

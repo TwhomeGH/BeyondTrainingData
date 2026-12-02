@@ -768,6 +768,8 @@ async function scanAssets(absDir, relDir, depth, groups) {
   const subdirs = [];
   for (const ent of entries) {
     if (ent.name.startsWith('.')) continue;
+    // `_still` 是 shot.py 抽出來的影片首帧，跟影片重複，不必當成素材列出來。
+    if (ent.isDirectory() && ent.name === '_still') continue;
     const abs = path.join(absDir, ent.name);
     const rel = `${relDir}/${ent.name}`;
     if (ent.isDirectory()) {
@@ -1095,6 +1097,48 @@ async function serveMediaFile(req, res, abs) {
   fssync.createReadStream(abs).pipe(res);
 }
 
+/** 縮圖快取：用 ffmpeg 抽一帧縮到指定寬度，存到 .state/thumbs。 */
+const THUMB_DIR = path.join(STATE_DIR, 'thumbs');
+
+function runProcess(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { windowsHide: true });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${cmd} 退出碼 ${code}：${stderr.slice(0, 200)}`));
+    });
+  });
+}
+
+async function serveThumb(req, res, url) {
+  const { abs, norm } = resolveMedia(url.searchParams.get('path'));
+  const width = Math.min(1024, Math.max(64, Number(url.searchParams.get('w')) || 320));
+  const st = await fsp.stat(abs).catch(() => null);
+  if (!st?.isFile()) throw new HttpError(404, '找不到檔案');
+
+  const key = sha1(`${norm}|${st.mtimeMs}|${st.size}|${width}`);
+  const out = path.join(THUMB_DIR, `${key}.jpg`);
+  const cached = await fsp.stat(out).catch(() => null);
+  if (!cached) {
+    await fsp.mkdir(THUMB_DIR, { recursive: true });
+    const tmp = `${out}.${process.pid}.tmp.jpg`;
+    await runProcess('ffmpeg', [
+      '-y', '-v', 'error', '-i', abs,
+      '-vf', `scale=${width}:-2`, '-frames:v', '1', '-q:v', '4', tmp,
+    ]);
+    await fsp.rename(tmp, out);
+  }
+  const data = await fsp.readFile(out);
+  res.writeHead(200, {
+    'Content-Type': 'image/jpeg',
+    'Cache-Control': 'private, max-age=86400',
+  });
+  res.end(data);
+}
+
 async function handleApi(req, res, url) {
   const { pathname } = url;
 
@@ -1395,6 +1439,11 @@ const server = http.createServer(async (req, res) => {
       if (!isAuthed(req, url)) throw new HttpError(401, '需要配對');
       const { abs } = resolveMedia(url.searchParams.get('path'));
       return await serveMediaFile(req, res, abs);
+    }
+
+    if (url.pathname === '/thumb') {
+      if (!isAuthed(req, url)) throw new HttpError(401, '需要配對');
+      return await serveThumb(req, res, url);
     }
 
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
