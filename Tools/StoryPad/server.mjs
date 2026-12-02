@@ -47,9 +47,14 @@ const CONTENT_DIRS = [
   'Releases',
   'Archive',
 ];
-/** 可作為 <img src> 被讀取的目錄（唯讀）。 */
+/** 可作為 <img> / <video> 被讀取的目錄（唯讀）。 */
 const MEDIA_DIRS = new Set(['Images', 'Characters', 'Assets', 'Storyboards', 'Releases', 'EXP-01']);
-const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif']);
+const MEDIA_EXT = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif',
+  '.mp4', '.webm', '.m4a', '.mp3',
+]);
+/** 需要 Range 請求才能拖動進度條的格式。 */
+const VIDEO_EXT = new Set(['.mp4', '.webm', '.m4a', '.mp3']);
 
 const DEFAULT_CONFIG = {
   port: 4321,
@@ -733,6 +738,171 @@ async function searchDocs(query) {
   return results;
 }
 
+// ---------------------------------------------------------------- 成品索引
+
+/**
+ * 成品索引：不想引入資料庫，也不想讓媒體進 Markdown 內容樹。
+ * 做法是直接走檔案系統，把 manifest.json 當作可選的補充資訊：
+ * 有 manifest 就多出 QA／秒數，沒有也能列出檔案。
+ */
+const ASSET_ROOTS = ['EXP-01/Outputs', 'Releases'];
+const ASSET_EXT = new Set(['.mp4', '.webm', '.m4a', '.mp3', '.png', '.jpg', '.jpeg', '.webp']);
+const ASSET_DEPTH = 4;
+const ASSET_MAX_GROUPS = 200;
+const ASSET_MAX_FILES = 60;
+
+function shotIdOf(rel) {
+  const m = /(?:^|\/)(S\d{2})(?:\/|_|\.|$)/.exec(rel);
+  return m ? m[1] : null;
+}
+
+async function scanAssets(absDir, relDir, depth, groups) {
+  if (groups.length >= ASSET_MAX_GROUPS) return;
+  let entries;
+  try {
+    entries = await fsp.readdir(absDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  const files = [];
+  const subdirs = [];
+  for (const ent of entries) {
+    if (ent.name.startsWith('.')) continue;
+    const abs = path.join(absDir, ent.name);
+    const rel = `${relDir}/${ent.name}`;
+    if (ent.isDirectory()) {
+      if (depth < ASSET_DEPTH) subdirs.push([abs, rel]);
+      continue;
+    }
+    if (!ASSET_EXT.has(path.extname(ent.name).toLowerCase())) continue;
+    const st = await fsp.stat(abs).catch(() => null);
+    if (!st) continue;
+    const ext = path.extname(ent.name).toLowerCase();
+    files.push({
+      name: ent.name,
+      path: rel,
+      bytes: st.size,
+      mtime: st.mtimeMs,
+      media: VIDEO_EXT.has(ext) ? 'video' : 'image',
+    });
+  }
+  if (files.length) {
+    files.sort((a, b) => (a.media === b.media ? b.mtime - a.mtime : a.media === 'video' ? -1 : 1));
+    const manifest = await readJson(path.join(absDir, 'manifest.json'), null);
+    groups.push({
+      dir: relDir,
+      label: relDir.split('/').slice(-2).join('/'),
+      shot: shotIdOf(relDir),
+      manifest: manifest
+        ? {
+            shot: manifest.shot || null,
+            verdict: manifest.verdict || null,
+            clip: manifest.clip || null,
+            qa: manifest.qa
+              ? { mean: manifest.qa.mean_abs_diff ?? null, max: manifest.qa.max_abs_diff ?? null }
+              : null,
+          }
+        : null,
+      files: files.slice(0, ASSET_MAX_FILES),
+      fileCount: files.length,
+    });
+  }
+  for (const [abs, rel] of subdirs) await scanAssets(abs, rel, depth + 1, groups);
+}
+
+async function readPlannedShots() {
+  // plan.json 是分母（22 顆 / 88 秒）；Shots/*.json 才是單顆的渲染規格。
+  const plan = await readJson(path.join(ROOT, 'EXP-01', 'Shots', 'plan.json'), null);
+  if (Array.isArray(plan?.shots) && plan.shots.length) {
+    return plan.shots.map((s) => ({
+      id: String(s.id).toUpperCase(),
+      seconds: Number(s.seconds) || 0,
+      note: s.note || null,
+      scene: s.scene || null,
+      plannedOnly: true,
+    }));
+  }
+
+  const dir = path.join(ROOT, 'EXP-01', 'Shots');
+  const out = [];
+  let entries;
+  try {
+    entries = await fsp.readdir(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const ent of entries) {
+    if (!ent.isFile() || !ent.name.toLowerCase().endsWith('.json')) continue;
+    if (!/^S\d{2}\.json$/i.test(ent.name)) continue;
+    const spec = await readJson(path.join(dir, ent.name), null);
+    if (!spec) continue;
+    out.push({
+      id: String(spec.shot || ent.name.slice(0, 3)).toUpperCase(),
+      seconds: Number(spec.clip?.duration) || 0,
+      note: null,
+      scene: null,
+    });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+async function listAssets() {
+  const groups = [];
+  for (const root of ASSET_ROOTS) {
+    const abs = path.join(ROOT, root);
+    if (await exists(abs)) await scanAssets(abs, root, 0, groups);
+  }
+
+  const planned = await readPlannedShots();
+  const shots = new Map();
+  for (const p of planned) {
+    shots.set(p.id, {
+      id: p.id,
+      seconds: p.seconds,
+      status: 'planned',
+      video: null,
+      dir: null,
+      verdict: null,
+      note: p.note || null,
+      scene: p.scene || null,
+    });
+  }
+  for (const g of groups) {
+    const video = g.files.find((f) => f.media === 'video');
+    if (!video) continue;
+    const id = g.shot || g.manifest?.shot;
+    if (!id) continue;
+    const seconds = Number(g.manifest?.clip?.duration) || shots.get(id)?.seconds || 0;
+    shots.set(id, {
+      id,
+      seconds,
+      status: 'rendered',
+      video: video.path,
+      dir: g.dir,
+      verdict: g.manifest?.verdict || null,
+      qa: g.manifest?.qa || null,
+      mtime: video.mtime,
+      note: null,
+      scene: shots.get(id)?.scene || null,
+    });
+  }
+  const list = [...shots.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const plannedSeconds = list.reduce((s, x) => s + (x.seconds || 0), 0);
+  const rendered = list.filter((x) => x.status === 'rendered');
+
+  return {
+    generatedAt: new Date().toISOString(),
+    totals: {
+      plannedShots: list.length,
+      plannedSeconds: Math.round(plannedSeconds * 10) / 10,
+      renderedShots: rendered.length,
+      renderedSeconds: Math.round(rendered.reduce((s, x) => s + (x.seconds || 0), 0) * 10) / 10,
+    },
+    shots: list,
+    groups,
+  };
+}
+
 // --------------------------------------------------------------------- 認證
 
 function loadToken() {
@@ -855,6 +1025,10 @@ const MIME = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.avif': 'image/avif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.m4a': 'audio/mp4',
+  '.mp3': 'audio/mpeg',
   '.json': 'application/json; charset=utf-8',
 };
 
@@ -869,6 +1043,56 @@ async function serveStatic(res, rel) {
     'Cache-Control': 'no-cache',
   });
   res.end(data);
+}
+
+/**
+ * 解析單一 bytes 範圍。影片拖動進度條時瀏覽器只會要求一段，
+ * 沒有 206 就必須整檔下載，iPad 上會變成「不能拖」。
+ */
+function parseRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!m) return null;
+  let start = m[1] === '' ? null : Number(m[1]);
+  let end = m[2] === '' ? null : Number(m[2]);
+  if (start === null && end === null) return null;
+  if (start === null) {
+    start = Math.max(0, size - end);
+    end = size - 1;
+  } else if (end === null || end >= size) {
+    end = size - 1;
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+    return { invalid: true };
+  }
+  return { start, end };
+}
+
+/** 媒體一律串流輸出，並支援 Range；大檔不整份讀進記憶體。 */
+async function serveMediaFile(req, res, abs) {
+  const st = await fsp.stat(abs).catch(() => null);
+  if (!st?.isFile()) throw new HttpError(404, '找不到檔案');
+  const headers = {
+    'Content-Type': MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'private, max-age=60',
+  };
+  const range = parseRange(req.headers.range, st.size);
+  if (range?.invalid) {
+    res.writeHead(416, { ...headers, 'Content-Range': `bytes */${st.size}` });
+    return res.end();
+  }
+  if (range) {
+    const length = range.end - range.start + 1;
+    res.writeHead(206, {
+      ...headers,
+      'Content-Range': `bytes ${range.start}-${range.end}/${st.size}`,
+      'Content-Length': String(length),
+    });
+    fssync.createReadStream(abs, { start: range.start, end: range.end }).pipe(res);
+    return;
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': String(st.size) });
+  fssync.createReadStream(abs).pipe(res);
 }
 
 async function handleApi(req, res, url) {
@@ -949,6 +1173,9 @@ async function handleApi(req, res, url) {
 
     case '/api/tree':
       return json(res, 200, { ...(await buildTree()), root: path.basename(ROOT) });
+
+    case '/api/assets':
+      return json(res, 200, await listAssets());
 
     case '/api/file': {
       if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
@@ -1167,13 +1394,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/media') {
       if (!isAuthed(req, url)) throw new HttpError(401, '需要配對');
       const { abs } = resolveMedia(url.searchParams.get('path'));
-      const data = await fsp.readFile(abs).catch(() => null);
-      if (!data) throw new HttpError(404, 'not found');
-      res.writeHead(200, {
-        'Content-Type': MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream',
-        'Cache-Control': 'private, max-age=60',
-      });
-      return res.end(data);
+      return await serveMediaFile(req, res, abs);
     }
 
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);

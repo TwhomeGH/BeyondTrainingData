@@ -1,0 +1,30 @@
+{
+  "version": "v0.1.0",
+  "project": "EXP-01",
+  "note": "22 顆鏡頭的計畫表。Shots/<id>.json 是單顆的渲染規格；這裡是分母，用來算進度。",
+  "totalSeconds": 88,
+  "shots": [
+    { "id": "S01", "seconds": 5, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S02", "seconds": 4, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S03", "seconds": 4, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S04", "seconds": 3, "scene": "走廊", "status": "rendered" },
+    { "id": "S05", "seconds": 4, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S06", "seconds": 4, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S07", "seconds": 4, "scene": "家庭客廳", "status": "rendered" },
+    { "id": "S08", "seconds": 4, "scene": "照護走廊", "status": "planned", "note": "紅：走廊跟拍，需三個固定切點或 3D" },
+    { "id": "S09", "seconds": 4, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S10", "seconds": 4, "scene": "居家工作室", "status": "planned", "note": "紅：四個光線段，試播版只做夜景" },
+    { "id": "S11", "seconds": 4, "scene": "居家工作室", "status": "planned", "note": "插入圖：桌面俯視" },
+    { "id": "S12", "seconds": 4, "scene": "祖母房間", "status": "planned", "note": "插入圖：正臉特寫" },
+    { "id": "S13", "seconds": 4, "scene": "居家工作室", "status": "planned", "note": "紅：正面中景" },
+    { "id": "S14", "seconds": 5, "scene": "家庭客廳", "status": "rendered" },
+    { "id": "S15", "seconds": 4, "scene": "家庭客廳", "status": "rendered" },
+    { "id": "S16", "seconds": 4, "scene": "家庭客廳", "status": "planned", "note": "插入圖：茶几俯視" },
+    { "id": "S17", "seconds": 4, "scene": "家庭客廳", "status": "rendered" },
+    { "id": "S18", "seconds": 4, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S19", "seconds": 3, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S20", "seconds": 4, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S21", "seconds": 4, "scene": "居家工作室", "status": "rendered" },
+    { "id": "S22", "seconds": 4, "scene": "片頭字卡", "status": "planned", "note": "純後期，黑底白字" }
+  ]
+}

@@ -149,6 +149,15 @@ button.wide { width: 100%; }
   min-width: 0;
   padding: 0 4px;
   font-size: 17px;
+  overflow: hidden;
+}
+
+/* 標題右邊的倉庫名在窄螢幕（或按鈕變多時）要自己縮，不能鑽到按鈕下面。 */
+#repo-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bar-title.col {
@@ -687,4 +696,61 @@ button.wide { width: 100%; }
     from { transform: translateY(10px) scale(0.99); opacity: 0.7; }
     to { transform: none; opacity: 1; }
   }
+}
+
+/* ---------------------------------------------------------------- 成品面板 */
+
+.asset-head {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 2px 2px 10px;
+}
+
+.asset-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.asset-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.asset-video {
+  width: 100%;
+  border-radius: 8px;
+  background: #000;
+  aspect-ratio: 16 / 9;
+}
+
+.asset-group {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 2px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chip.ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--line));
+}
+
+.asset-note {
+  padding: 0 2px 2px;
 }

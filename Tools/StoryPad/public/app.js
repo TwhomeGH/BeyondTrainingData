@@ -698,6 +698,96 @@ function closePreview() {
   else $('#view-empty').hidden = false;
 }
 
+// ------------------------------------------------------------------ 成品
+
+/** 成品面板：唯讀。索引由 /api/assets 從 manifest.json 與檔案系統推導。 */
+async function showAssets() {
+  let data;
+  try {
+    data = await api('/api/assets');
+  } catch (err) {
+    return toast(err.message);
+  }
+
+  openSheet('成品', (body) => {
+    const t = data.totals;
+    const head = document.createElement('div');
+    head.className = 'asset-head';
+    head.textContent = `${t.renderedShots} / ${t.plannedShots} 顆 · ${t.renderedSeconds}s / ${t.plannedSeconds}s`;
+    body.append(head);
+
+    if (!data.shots.length) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = '還沒有鏡頭計畫（EXP-01/Shots/*.json）或已渲出的影片。';
+      body.append(p);
+      return;
+    }
+
+    for (const shot of data.shots) {
+      const row = document.createElement('div');
+      row.className = 'asset-row';
+
+      const meta = document.createElement('div');
+      meta.className = 'asset-meta';
+      const id = document.createElement('strong');
+      id.textContent = shot.id;
+      const secs = document.createElement('span');
+      secs.className = 'muted small';
+      secs.textContent = shot.seconds ? `${shot.seconds}s` : '—';
+      const chip = document.createElement('span');
+      chip.className = shot.status === 'rendered' ? 'chip ok' : 'chip';
+      chip.textContent = shot.status === 'rendered' ? '已渲出' : '計畫中';
+      meta.append(id, secs, chip);
+      if (shot.qa?.mean != null) {
+        const qa = document.createElement('span');
+        qa.className = 'muted small';
+        qa.textContent = `QA ${shot.qa.mean}`;
+        meta.append(qa);
+      }
+      row.append(meta);
+
+      // 計畫中的鏡頭把「還缺什麼」直接寫出來，不然只看編號沒意義。
+      if (shot.status !== 'rendered' && shot.note) {
+        const note = document.createElement('div');
+        note.className = 'muted small asset-note';
+        note.textContent = shot.note;
+        row.append(note);
+      }
+
+      if (shot.video) {
+        const video = document.createElement('video');
+        video.className = 'asset-video';
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        video.src = `/media?path=${encodeURIComponent(shot.video)}#t=0.3`;
+        row.append(video);
+      }
+      body.append(row);
+    }
+
+    const others = data.groups.filter((g) => !g.files.some((f) => f.media === 'video'));
+    if (others.length) {
+      const h = document.createElement('h3');
+      h.className = 'section-title';
+      h.textContent = '其他素材（圖片）';
+      body.append(h);
+      for (const g of others) {
+        const row = document.createElement('div');
+        row.className = 'asset-group';
+        const name = document.createElement('span');
+        name.textContent = g.dir;
+        const count = document.createElement('span');
+        count.className = 'muted small';
+        count.textContent = `${g.fileCount} 張`;
+        row.append(name, count);
+        body.append(row);
+      }
+    }
+  }, [{ label: '關閉', onClick: closeSheet }]);
+}
+
 // ------------------------------------------------------------------ 版本
 
 async function showVersions() {
@@ -1074,6 +1164,7 @@ async function leaveEditor() {
 $('#btn-back').addEventListener('click', leaveEditor);
 $('#btn-preview-close').addEventListener('click', closePreview);
 $('#btn-new').addEventListener('click', showNew);
+$('#btn-assets').addEventListener('click', showAssets);
 $('#btn-menu').addEventListener('click', showMenu);
 $('#btn-versions').addEventListener('click', showVersions);
 $('#btn-preview').addEventListener('click', () => {
