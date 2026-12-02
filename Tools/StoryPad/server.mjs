@@ -796,11 +796,24 @@ let SERVICES = null;
 
 async function loadServices() {
   const raw = await readJson(SERVICES_FILE, null);
+  const pick = (base, defaults) => ({ ...defaults, ...resolvePlatform(base) });
   SERVICES = {
-    storypad: { ...SERVICE_DEFAULTS.storypad, ...(raw?.storypad || {}) },
-    comfyui: { ...SERVICE_DEFAULTS.comfyui, ...(raw?.comfyui || {}) },
+    storypad: pick(raw?.storypad, SERVICE_DEFAULTS.storypad),
+    comfyui: pick(raw?.comfyui, SERVICE_DEFAULTS.comfyui),
   };
   return SERVICES;
+}
+
+/**
+ * 跨平台：每個服務可以有一個 platforms 區塊，用 process.platform 的值（win32／linux／darwin）
+ * 覆寫頂層設定。沒有 platforms 就照頂層用。
+ * 這樣同一份設定可以携帯到 Linux 或 macOS，不必改程式。
+ */
+function resolvePlatform(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const { platforms, ...base } = raw;
+  const override = platforms && typeof platforms === 'object' ? platforms[process.platform] : null;
+  return override && typeof override === 'object' ? { ...base, ...override } : base;
 }
 
 function readComfyPid() {
@@ -925,9 +938,23 @@ async function stopComfy() {
     fssync.rmSync(COMFY_PID_FILE, { force: true });
     return { stopped: true, already: true };
   }
-  await runProcess('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => {});
+  await killTree(pid);
   fssync.rmSync(COMFY_PID_FILE, { force: true });
   return { stopped: true, pid };
+}
+
+/** 終止整個程序樹：Windows 用 taskkill，POSIX 用程序群組（detached 啟動時 pid 就是 group leader）。 */
+async function killTree(pid) {
+  if (!pid) return;
+  if (process.platform === 'win32') {
+    await runProcess('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => {});
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    try { process.kill(pid, 'SIGKILL'); } catch {}
+  }
 }
 
 async function servicesSnapshot() {

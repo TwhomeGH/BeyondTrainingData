@@ -1,18 +1,29 @@
 {
-  "_note": "服務設定。路徑是這台機器專屬的，換機器要改這三個路徑。",
+  "_note": "服務設定。同一份檔案可以帶到 Linux／macOS：把該平台的差異寫在 platforms 區塊，會覆寫頂層設定。路徑一律用正斜線（/），Windows 也接受。",
   "storypad": {
     "port": 4321,
     "autostart": false
   },
   "comfyui": {
     "port": 8188,
-    "dir": "H:\\ComfyUI_windows_portable",
-    "python": "H:\\ComfyUI_windows_portable\\python_embeded\\python.exe",
-    "script": "H:\\ComfyUI_windows_portable\\ComfyUI\\main.py",
-    "args": [
-      "--lowvram",
-      "--disable-cuda-malloc"
-    ],
-    "startTimeoutSeconds": 120
+    "dir": "H:/ComfyUI_windows_portable",
+    "python": "H:/ComfyUI_windows_portable/python_embeded/python.exe",
+    "script": "H:/ComfyUI_windows_portable/ComfyUI/main.py",
+    "args": ["--lowvram", "--disable-cuda-malloc"],
+    "startTimeoutSeconds": 120,
+    "platforms": {
+      "linux": {
+        "dir": "/home/user/ComfyUI",
+        "python": "/home/user/ComfyUI/venv/bin/python",
+        "script": "/home/user/ComfyUI/main.py",
+        "args": []
+      },
+      "darwin": {
+        "dir": "/Users/user/ComfyUI",
+        "python": "/Users/user/ComfyUI/venv/bin/python",
+        "script": "/Users/user/ComfyUI/main.py",
+        "args": []
+      }
+    }
   }
 }

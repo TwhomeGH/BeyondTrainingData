@@ -76,6 +76,23 @@ ComfyUI 的輸出現在走三路：
 > 不要用「另開一個 CMD 視窗」的做法：實測 `cmd /c start` 在非互動啟動的環境下
 > 開不出可見視窗，而且 pid 檔也寫不出來（等 120 秒後失敗）。
 
+### 跨平台
+
+`Studio/Config/services.json` 的頂層是預設值，`platforms` 底下用 `process.platform` 的值（`win32`／`linux`／`darwin`）覆寫：
+
+```json
+"comfyui": {
+  "python": "H:/ComfyUI_windows_portable/python_embeded/python.exe",
+  "platforms": { "linux": { "python": "/home/u/ComfyUI/venv/bin/python" } }
+}
+```
+
+- 路徑一律用**正斜線**（Windows 也接受），這樣同一份檔才能帶到別的系統
+- 終止程序樹：Windows 用 `taskkill /T`，POSIX 用程序群組（`kill -pid`，因為 detached 啟動時 pid 就是 group leader）
+- 開瀏覽器：`start`／`open`／`xdg-open` 三個分支
+
+仍限 Windows 的部分（不影響主程序）：`setup-firewall.ps1`、`start.cmd`，以及未實作的自啟（三平台三套機制）。
+
 ### 配對碼
 
 服務頁會顯示目前配對碼、剩餘時間、已配對台數，可**重新產生**（重置嘗試次數與 10 分鐘倒數）。
