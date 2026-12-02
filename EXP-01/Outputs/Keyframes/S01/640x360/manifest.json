@@ -32,6 +32,12 @@
       "experiment": "img2img, SCENE-03, denoise 0.65",
       "sha256": "9d9f40bffd5a2b6e03eaf5c67d14b0ea554f77724305ada68288be57d00868b7",
       "bytes": 258583
+    },
+    {
+      "file": "S01_img2img_640x360_d0.55_clean.png",
+      "experiment": "img2img, SCENE-03-clean-v1（去浮水印）, denoise 0.55, seed 20261202, 31.8s",
+      "sha256": "f0d0553bbe9d251fa6e4f81862f0bbbee8efad82b290d8de082136ee0929876e",
+      "bytes": 306862
     }
   ]
 }

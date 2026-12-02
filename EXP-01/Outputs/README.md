@@ -23,20 +23,24 @@
 ```
 Outputs/
   Keyframes/S01/
-    640x360/   4 張關鍵幀 + manifest.json + recipe.json
+    640x360/   4 張關鍵幀 + 1 張去浮水印版 + manifest.json + recipe.json
     512x288/   1 張低顯存測試 + manifest.json
   Video/S01/
+    S01_2.5d_640x360_5s.mp4    由 shot.py 產生（乾淨關鍵幀）
     S01_svd_512x288_14f.webp / .mp4
     S01_kenburns_640x360_14f.mp4
-  Video/Continuity-S01-S04-v1/
-    8 秒試剪、素材、切點檢查圖、報告、README
+  Video/S04/
+    S04_2.5d_640x360_3s.mp4    裁切＋2.5D，manifest 在旁
+  Video/Continuity-S01-S04-v1/  舊版（含浮水印與燒字）
+  Video/Continuity-S01-S04-v2/  乾淨版 8 秒試剪
 ```
 
 ## 怎麼重跑
 
 | 產物 | 指令／來源 |
 | --- | --- |
-| 關鍵幀 | ComfyUI + `Studio/Workflows/ComfyUI/keyframe_sd15_img2img_scene_640x360_v1.json`（參數見 `recipe.json`） |
+| 單顆鏡頭（整條流程） | `python Studio/Tools/clip/shot.py EXP-01/Shots/S04.json` |
+| 關鍵幀 | `python Studio/Tools/comfy/comfy_run.py <workflow.json> --set 2.image=... --out ...` |
 | 2.5D 推近 | `python Studio/Tools/clip/kenburns.py <still> out.mp4 --fps 6 --duration 2.33` |
 | 編碼與驗收 | `python Studio/Tools/clip/clip_encode.py <frames-dir> out.mp4 --fps 6` |
 | 序列穩定性 | `python Studio/Tools/qa/sequence_qa.py <frames-dir> --expect-width 640 --expect-height 360` |
