@@ -1,0 +1,20 @@
+{
+  "type": "clip.render25d",
+  "input": {
+    "image.b64": "<base64 of S20_still.png>",
+    "source.sha256": "d7616127cb88"
+  },
+  "clip": {
+    "fps": 24,
+    "duration": 4.0,
+    "zoomFrom": 1.0,
+    "zoomTo": 1.08,
+    "pan": [0.5, 0.5, 0.5, 0.5],
+    "ease": true,
+    "width": 640,
+    "height": 360
+  },
+  "command": ["python3", "render_25d.py"],
+  "artifact": "clip.json",
+  "timeout_seconds": 120
+}

@@ -1,0 +1,24 @@
+{
+  "fixture": "render25d/S20_still.png",
+  "task": "tasks/clip.render25d.example.json",
+  "expected": {
+    "probe": { "width": 640, "height": 360, "frames": 96, "avg_frame_rate": "24/1", "duration": 4.0 },
+    "verdict": "通過"
+  },
+  "tolerance": {
+    "duration_seconds": 0.2,
+    "mean_abs_diff": 0.3,
+    "max_abs_diff": 0.3
+  },
+  "reference_metrics": {
+    "mean_abs_diff": 0.44,
+    "max_abs_diff": 0.72,
+    "black_border": { "top": 0, "bottom": 0, "left": 0, "right": 0 }
+  },
+  "notes": [
+    "結構值（尺寸、幀數、時長）必須完全相符。",
+    "mean/max 差異允許 ±0.3：不同 x264 版本與 BICUBIC 實作會有微小差異。",
+    "不要比對 MP4 的 SHA256——跨機器、跨版本一定不同。",
+    "若 mean 明顯偏高（> 2），可能用了 zoompan 或沒有 ease。"
+  ]
+}
