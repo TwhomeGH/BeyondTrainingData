@@ -1,6 +1,6 @@
 {
   "shot": "S06",
-  "source": "Outputs/Keyframes/S01/640x360/S01_img2img_640x360_d0.55_clean.png",
+  "source": "Outputs/Keyframes/S01/640x360/S01_poseA_typing_clean.png",
   "clip": {
     "fps": 24,
     "duration": 4.0,
@@ -11,5 +11,11 @@
     "width": 640,
     "height": 360
   },
-  "output": "Outputs/Video/S06/S06_2.5d_640x360_4s.mp4"
+  "output": "Outputs/Video/S06/S06_2.5d_640x360_4s.mp4",
+  "crop": [
+    40,
+    10,
+    600,
+    338
+  ]
 }
