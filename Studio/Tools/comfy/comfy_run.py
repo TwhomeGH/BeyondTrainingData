@@ -14,6 +14,7 @@ Studio/Workflows/ComfyUI/ stores.
 import argparse
 import json
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -24,8 +25,13 @@ def api(server: str, path: str, payload: dict | None = None, timeout: float = 30
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data,
                                  headers={"Content-Type": "application/json"} if data else {})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = resp.read()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as exc:
+        # ComfyUI returns the validation details in the body; surface them instead of "400".
+        detail = exc.read().decode("utf-8", "replace")[:2000]
+        raise SystemExit(f"HTTP {exc.code} from {path}: {detail}") from exc
     return json.loads(body) if body else {}
 
 
