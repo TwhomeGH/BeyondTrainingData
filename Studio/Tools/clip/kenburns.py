@@ -26,7 +26,13 @@ def main() -> int:
     ap.add_argument("output", type=Path)
     ap.add_argument("--fps", type=float, required=True)
     ap.add_argument("--duration", type=float, required=True)
-    ap.add_argument("--zoom", type=float, default=1.08, help="end zoom factor")
+    ap.add_argument("--zoom", type=float, default=None,
+                    help="推近倍率（拉遠改用 --zoom-from/--zoom-to）")
+    ap.add_argument("--zoom-from", type=float, default=1.0)
+    ap.add_argument("--zoom-to", type=float, default=None)
+    ap.add_argument("--pan", type=float, nargs=4, default=[0.5, 0.5, 0.5, 0.5],
+                    metavar=("CX0", "CY0", "CX1", "CY1"),
+                    help="取景中心由 (cx0,cy0) 移到 (cx1,cy1)，單位為畫面比例")
     ap.add_argument("--width", type=int, default=None)
     ap.add_argument("--height", type=int, default=None)
     ap.add_argument("--crf", type=int, default=18)
@@ -35,12 +41,18 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
 
+    zoom_from = args.zoom_from
+    zoom_to = args.zoom_to if args.zoom_to is not None else (
+        args.zoom if args.zoom is not None else 1.08)
+
     frames = max(2, round(args.duration * args.fps))
     report = {
         "type": "clip.kenburns",
         "input": {"image": str(args.image), "frames": frames,
-                  "fps": args.fps, "duration": args.duration, "zoom": args.zoom},
+                  "fps": args.fps, "duration": args.duration,
+                  "zoom_from": zoom_from, "zoom_to": zoom_to, "pan": args.pan},
         "output": {"file": str(args.output), "bytes": None, "sha256": None},
+        "notes": [],
         "probe": {},
         "verdict": "",
         "errors": [],
@@ -58,14 +70,28 @@ def main() -> int:
     else:
         width, height = args.width, args.height
 
+    # yuv420p 不接受奇數尺寸；自動降一像素並在報告中註明，避免丟出難讀的編碼器錯誤。
+    size_note = None
+    if width % 2 or height % 2:
+        size_note = f"output size {width}x{height} rounded down to "
+        width -= width % 2
+        height -= height % 2
+        size_note += f"{width}x{height} (yuv420p requires even dimensions)"
+    if size_note:
+        report["notes"].append(size_note)
+
     # Upscale first so the zoom window always has enough pixels.
     up_w, up_h = width * 4, height * 4
     n_last = frames - 1
     # zoompan 的 `on` 是輸出影格序號；用 crop+n 不會逐幀變化（實測差値 0.01）。
+    # 平移用取景中心比例 (cx, cy) 表示，0.5 = 置中；z 上升是推近，下降是拉遠。
+    cx0, cy0, cx1, cy1 = args.pan
+    zoom_expr = f"{zoom_from:.6f}+{zoom_to - zoom_from:.6f}*on/{n_last}"
+    x_expr = f"(iw-iw/zoom)*({cx0:.4f}+{cx1 - cx0:.4f}*on/{n_last})"
+    y_expr = f"(ih-ih/zoom)*({cy0:.4f}+{cy1 - cy0:.4f}*on/{n_last})"
     vf = (
         f"scale={up_w}:{up_h}:flags=lanczos,"
-        f"zoompan=z='1+{args.zoom - 1:.6f}*on/{n_last}'"
-        f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+        f"zoompan=z='{zoom_expr}':x='{x_expr}':y='{y_expr}'"
         f":d=1:s={width}x{height}:fps={args.fps}"
     )
 

@@ -97,13 +97,20 @@ def main() -> int:
     # 2. kenburns -> mp4
     output.parent.mkdir(parents=True, exist_ok=True)
     kb_report = work / "_kenburns.json"
-    kb = run_json(KENBURNS, [
+    kb_args = [
         str(still), str(output),
         "--fps", str(clip["fps"]), "--duration", str(clip["duration"]),
-        "--zoom", str(clip["zoom"]),
         "--width", str(expect["width"]), "--height", str(expect["height"]),
         "--out", str(kb_report),
-    ], kb_report)
+    ]
+    if "zoomFrom" in clip or "zoomTo" in clip:
+        kb_args += ["--zoom-from", str(clip.get("zoomFrom", 1.0)),
+                    "--zoom-to", str(clip.get("zoomTo", 1.08))]
+    else:
+        kb_args += ["--zoom", str(clip.get("zoom", 1.08))]
+    if clip.get("pan"):
+        kb_args += ["--pan", *[str(v) for v in clip["pan"]]]
+    kb = run_json(KENBURNS, kb_args, kb_report)
     if kb.get("verdict") != "通過":
         print(json.dumps(kb, ensure_ascii=False, indent=2))
         return 1
