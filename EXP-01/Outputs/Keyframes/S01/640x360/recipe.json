@@ -1,0 +1,27 @@
+{
+  "batch": "S01-keyframes-640x360",
+  "project": "EXP-01",
+  "generatedAt": "2026-12-02",
+  "workflow": "Studio/Workflows/ComfyUI/keyframe_sd15_img2img_scene_640x360_v1.json",
+  "model": "Anything-v5.0-PRT-RE.safetensors",
+  "environment": { "comfyui": "0.34.0", "torch": "2.13.0+cu130", "gpu": "GTX 1650 4GB" },
+  "settings": {
+    "resolution": [640, 360],
+    "steps": 24,
+    "cfg": 6.5,
+    "sampler": "dpmpp_2m",
+    "scheduler": "karras",
+    "seed": 20261202
+  },
+  "inputs": {
+    "scene": "Assets/Scenes/CH01-SCENE-03_居家工作室.png@sha256:a0aa28e9556f",
+    "character": "Assets/Characters/CH01-CHAR-01_主角.jpg@sha256:ae5859c29213"
+  },
+  "variants": [
+    { "file": "S01_640x360_seed20261202.png", "mode": "txt2img", "denoise": 1.0 },
+    { "file": "S01_img2img_640x360_d0.45.png", "mode": "img2img", "denoise": 0.45 },
+    { "file": "S01_img2img_640x360_d0.55.png", "mode": "img2img", "denoise": 0.55 },
+    { "file": "S01_img2img_640x360_d0.65.png", "mode": "img2img", "denoise": 0.65 }
+  ],
+  "notes": "denoise 0.55 是目前平衡點：房間留得住、人物會出現；角色動作仍不受控。"
+}
