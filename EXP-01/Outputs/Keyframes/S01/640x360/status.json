@@ -1,0 +1,37 @@
+{
+  "files": {
+    "S01_640x360_seed20261202.png": {
+      "verdict": "reject",
+      "note": "純 txt2img：忽略場景與道具"
+    },
+    "S01_img2img_640x360_d0.45.png": {
+      "verdict": "reject",
+      "note": "denoise 0.45：房間保留但畫面沒有人"
+    },
+    "S01_img2img_640x360_d0.55_clean.png": {
+      "verdict": "adopt",
+      "note": "S01 基底：去浮水印底圖 d0.55，目前使用中"
+    },
+    "S01_img2img_640x360_d0.55.png": {
+      "verdict": "reject",
+      "note": "舊版 d0.55：浮水印仍在，已被 clean 版取代"
+    },
+    "S01_img2img_640x360_d0.65.png": {
+      "verdict": "reject",
+      "note": "denoise 0.65：房間開始變成別的房間"
+    },
+    "S01_poseA_typing_clean.png": {
+      "verdict": "adopt",
+      "note": "姿勢 A 成功：身體前傾打字，供 S03／S06 使用"
+    },
+    "S01_poseB_leaving_clean.png": {
+      "verdict": "reject",
+      "note": "姿勢 B 失敗：仍坐著、只把頭低下去"
+    },
+    "S01_poseC_lookdoor_clean.png": {
+      "verdict": "reject",
+      "note": "姿勢 C 失敗：頭的角度幾乎沒變"
+    }
+  },
+  "updatedAt": "2026-12-02T22:30:57.345Z"
+}
