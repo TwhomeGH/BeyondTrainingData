@@ -1,7 +1,15 @@
 {
   "shot": "S01",
   "source": "Outputs/Keyframes/S01/640x360/S01_img2img_640x360_d0.55_clean.png",
-  "clip": { "fps": 12, "duration": 5.0, "zoom": 1.12 },
-  "expect": { "width": 640, "height": 360 },
+  "clip": {
+    "fps": 24,
+    "duration": 5.0,
+    "zoom": 1.12,
+    "ease": true
+  },
+  "expect": {
+    "width": 640,
+    "height": 360
+  },
   "output": "Outputs/Video/S01/S01_2.5d_640x360_5s.mp4"
 }

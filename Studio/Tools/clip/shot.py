@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
-KENBURNS = TOOLS / "kenburns.py"
+RENDER = TOOLS / "render_25d.py"
 SEQUENCE_QA = TOOLS.parent / "qa" / "sequence_qa.py"
 
 
@@ -80,7 +80,7 @@ def main() -> int:
         print(f"[{shot}] source not found", file=sys.stderr)
         return 1
 
-    work = root / "Outputs" / shot
+    work = output.parent
     still_dir = work / "_still"
     still_dir.mkdir(parents=True, exist_ok=True)
 
@@ -98,9 +98,9 @@ def main() -> int:
         still = still_dir / f"{shot}_still.png"
         image.save(still)
 
-    # 2. kenburns -> mp4
+    # 2. render -> mp4（Python 子像素抽樣；不用 ffmpeg zoompan，因為它會把 x/y 取整造成抖動）
     output.parent.mkdir(parents=True, exist_ok=True)
-    kb_report = work / "_kenburns.json"
+    kb_report = work / "_render.json"
     kb_args = [
         str(still), str(output),
         "--fps", str(clip["fps"]), "--duration", str(clip["duration"]),
@@ -114,7 +114,9 @@ def main() -> int:
         kb_args += ["--zoom", str(clip.get("zoom", 1.08))]
     if clip.get("pan"):
         kb_args += ["--pan", *[str(v) for v in clip["pan"]]]
-    kb = run_json(KENBURNS, kb_args, kb_report)
+    if clip.get("ease"):
+        kb_args += ["--ease"]
+    kb = run_json(RENDER, kb_args, kb_report)
     if kb.get("verdict") != "通過":
         print(json.dumps(kb, ensure_ascii=False, indent=2))
         return 1

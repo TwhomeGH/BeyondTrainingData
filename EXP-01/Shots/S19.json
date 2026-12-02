@@ -8,10 +8,11 @@
     394
   ],
   "clip": {
-    "fps": 12,
+    "fps": 24,
     "duration": 3.0,
     "zoomFrom": 1.0,
-    "zoomTo": 1.02
+    "zoomTo": 1.06,
+    "ease": true
   },
   "expect": {
     "width": 640,

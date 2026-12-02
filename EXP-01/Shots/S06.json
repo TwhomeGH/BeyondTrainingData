@@ -2,9 +2,10 @@
   "shot": "S06",
   "source": "Outputs/Keyframes/S01/640x360/S01_img2img_640x360_d0.55_clean.png",
   "clip": {
-    "fps": 12,
+    "fps": 24,
     "duration": 4.0,
-    "zoom": 1.03
+    "zoom": 1.06,
+    "ease": true
   },
   "expect": {
     "width": 640,

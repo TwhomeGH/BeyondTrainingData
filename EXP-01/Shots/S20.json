@@ -8,9 +8,10 @@
     270
   ],
   "clip": {
-    "fps": 12,
+    "fps": 24,
     "duration": 4.0,
-    "zoom": 1.04
+    "zoom": 1.08,
+    "ease": true
   },
   "expect": {
     "width": 640,

@@ -1,8 +1,21 @@
 {
   "shot": "S04",
   "source": "Assets/Scenes/Candidates/SCENE-03-clean-v1.png",
-  "crop": [1240, 150, 400, 225],
-  "clip": { "fps": 12, "duration": 3.0, "zoom": 1.06 },
-  "expect": { "width": 640, "height": 360 },
+  "crop": [
+    1240,
+    150,
+    400,
+    225
+  ],
+  "clip": {
+    "fps": 24,
+    "duration": 3.0,
+    "zoom": 1.1,
+    "ease": true
+  },
+  "expect": {
+    "width": 640,
+    "height": 360
+  },
   "output": "Outputs/Video/S04/S04_2.5d_640x360_3s.mp4"
 }
