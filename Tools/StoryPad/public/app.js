@@ -700,7 +700,37 @@ function closePreview() {
 
 // ------------------------------------------------------------------ 成品
 
-/** 成品面板：唯讀。索引由 /api/assets 從 manifest.json 與檔案系統推導。 */
+function mediaUrl(path) {
+  return `/media?path=${encodeURIComponent(path)}`;
+}
+
+/** 單顆鏡頭的播放器；抽廃內容換成播放器，返回時回到清單。 */
+function playShot(shot) {
+  openSheet(`${shot.id} · ${shot.seconds}s`, (body) => {
+    const video = document.createElement('video');
+    video.className = 'asset-video player';
+    video.controls = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = mediaUrl(shot.video);
+    body.append(video);
+
+    const meta = document.createElement('div');
+    meta.className = 'muted small';
+    meta.textContent = [
+      shot.scene || '',
+      shot.qa?.mean != null ? `QA ${shot.qa.mean}／${shot.qa.max}` : '',
+      shot.dir || '',
+    ].filter(Boolean).join(' · ');
+    body.append(meta);
+  }, [
+    { label: '返回清單', onClick: showAssets },
+    { label: '關閉', onClick: closeSheet },
+  ]);
+}
+
+/** 成品面板：唯讀。索引由 /api/assets 從 plan.json 與 manifest.json 推導。 */
 async function showAssets() {
   let data;
   try {
@@ -719,7 +749,7 @@ async function showAssets() {
     if (!data.shots.length) {
       const p = document.createElement('p');
       p.className = 'muted';
-      p.textContent = '還沒有鏡頭計畫（EXP-01/Shots/*.json）或已渲出的影片。';
+      p.textContent = '還沒有鏡頭計畫（EXP-01/Shots/plan.json）或已渲出的影片。';
       body.append(p);
       return;
     }
@@ -756,13 +786,25 @@ async function showAssets() {
       }
 
       if (shot.video) {
+        // 兩種呈現都放進 DOM，由 CSS 決定顯示哪一個：
+        // 大螢幕用內嵌播放器，觸控裝置（hover: none）或窄螢幕用「播放」按鈕。
+        const media = document.createElement('div');
+        media.className = 'asset-media';
+
         const video = document.createElement('video');
         video.className = 'asset-video';
         video.controls = true;
         video.playsInline = true;
         video.preload = 'metadata';
-        video.src = `/media?path=${encodeURIComponent(shot.video)}#t=0.3`;
-        row.append(video);
+        video.src = `${mediaUrl(shot.video)}#t=0.3`;
+
+        const play = document.createElement('button');
+        play.className = 'asset-play';
+        play.textContent = `▶ 播放 ${shot.seconds}s`;
+        play.addEventListener('click', () => playShot(shot));
+
+        media.append(video, play);
+        row.append(media);
       }
       body.append(row);
     }

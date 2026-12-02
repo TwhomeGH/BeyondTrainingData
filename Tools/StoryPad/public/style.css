@@ -722,9 +722,35 @@ button.wide { width: 100%; }
 
 .asset-video {
   width: 100%;
+  max-height: min(38dvh, 420px);
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
   border-radius: 8px;
   background: #000;
-  aspect-ratio: 16 / 9;
+}
+
+/* 播放器只有它自己一個元素，可以拿大一點。 */
+.asset-video.player {
+  max-height: 62dvh;
+}
+
+.asset-play {
+  align-self: flex-start;
+  padding: 8px 14px;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  font-size: 14px;
+  color: var(--fg);
+}
+
+/* 預設（滑鼠環境）內嵌播放；觸控或窄螢幕改成「播放」按鈕。 */
+.asset-media .asset-play { display: none; }
+
+@media (max-width: 719px), (hover: none) and (pointer: coarse) {
+  .asset-media .asset-video { display: none; }
+  .asset-media .asset-play { display: inline-block; }
 }
 
 .asset-group {
