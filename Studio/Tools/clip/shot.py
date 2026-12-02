@@ -90,6 +90,10 @@ def main() -> int:
         image = im.convert("RGB")
         if spec.get("crop"):
             x, y, w, h = spec["crop"]
+            # 超出邊界時 PIL 會用黑色補滿，導致成品底部出現黑邊；這裡直接擋下。
+            if x < 0 or y < 0 or x + w > image.width or y + h > image.height:
+                raise SystemExit(
+                    f"[{shot}] crop {spec['crop']} exceeds source {image.width}x{image.height}")
             image = image.crop((x, y, x + w, y + h))
         still = still_dir / f"{shot}_still.png"
         image.save(still)
@@ -140,6 +144,10 @@ def main() -> int:
     if qa.get("blank_frames"):
         verdict = "失敗"
         problems.append(f"blank frames: {qa['blank_frames']}")
+    border = qa.get("black_border") or {}
+    if max(border.values() or [0]) > 4:
+        verdict = "失敗"
+        problems.append(f"black border detected: {border}")
 
     manifest = {
         "shot": shot,

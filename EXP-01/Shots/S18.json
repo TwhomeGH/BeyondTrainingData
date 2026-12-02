@@ -1,0 +1,26 @@
+{
+  "shot": "S18",
+  "source": "Outputs/Keyframes/S01/640x360/S01_img2img_640x360_d0.55_clean.png",
+  "crop": [
+    120,
+    40,
+    500,
+    281
+  ],
+  "clip": {
+    "fps": 12,
+    "duration": 4.0,
+    "zoom": 1.12,
+    "pan": [
+      0.6,
+      0.5,
+      0.45,
+      0.5
+    ]
+  },
+  "expect": {
+    "width": 640,
+    "height": 360
+  },
+  "output": "Outputs/Video/S18/S18_2.5d_640x360_4s.mp4"
+}

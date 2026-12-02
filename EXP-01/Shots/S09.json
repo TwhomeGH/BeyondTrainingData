@@ -1,0 +1,26 @@
+{
+  "shot": "S09",
+  "source": "Assets/Scenes/CH01-SCENE-04_狹小的休息房間.png",
+  "crop": [
+    200,
+    200,
+    1600,
+    900
+  ],
+  "clip": {
+    "fps": 12,
+    "duration": 4.0,
+    "zoom": 1.1,
+    "pan": [
+      0.5,
+      0.3,
+      0.5,
+      0.7
+    ]
+  },
+  "expect": {
+    "width": 640,
+    "height": 360
+  },
+  "output": "Outputs/Video/S09/S09_2.5d_640x360_4s.mp4"
+}

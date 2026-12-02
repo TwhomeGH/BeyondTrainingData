@@ -1,0 +1,21 @@
+{
+  "shot": "S19",
+  "source": "Assets/Scenes/Candidates/SCENE-03-clean-v1.png",
+  "crop": [
+    420,
+    190,
+    700,
+    394
+  ],
+  "clip": {
+    "fps": 12,
+    "duration": 3.0,
+    "zoomFrom": 1.0,
+    "zoomTo": 1.02
+  },
+  "expect": {
+    "width": 640,
+    "height": 360
+  },
+  "output": "Outputs/Video/S19/S19_2.5d_640x360_3s.mp4"
+}

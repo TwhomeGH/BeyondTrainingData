@@ -1,0 +1,27 @@
+{
+  "shot": "S02",
+  "source": "Assets/Scenes/Candidates/SCENE-03-clean-v1.png",
+  "crop": [
+    140,
+    520,
+    900,
+    506
+  ],
+  "clip": {
+    "fps": 12,
+    "duration": 4.0,
+    "zoomFrom": 1.18,
+    "zoomTo": 1.18,
+    "pan": [
+      0.05,
+      0.6,
+      0.95,
+      0.55
+    ]
+  },
+  "expect": {
+    "width": 640,
+    "height": 360
+  },
+  "output": "Outputs/Video/S02/S02_2.5d_640x360_4s.mp4"
+}

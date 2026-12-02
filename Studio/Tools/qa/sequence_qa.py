@@ -35,6 +35,35 @@ def is_blank(img: Image.Image, threshold: float = 3.0) -> bool:
     return stat.stddev[0] < threshold
 
 
+def black_border(img: Image.Image, threshold: int = 16) -> dict:
+    """Count fully black rows/columns at each edge (letterbox or crop bug)."""
+    gray = img.convert("L")
+    width, height = gray.size
+    pixels = gray.load()
+    step_x = max(1, width // 64)
+    step_y = max(1, height // 64)
+
+    def row_dark(y: int) -> bool:
+        return all(pixels[x, y] <= threshold for x in range(0, width, step_x))
+
+    def col_dark(x: int) -> bool:
+        return all(pixels[x, y] <= threshold for y in range(0, height, step_y))
+
+    top = 0
+    while top < height and row_dark(top):
+        top += 1
+    bottom = 0
+    while bottom < height - top and row_dark(height - 1 - bottom):
+        bottom += 1
+    left = 0
+    while left < width and col_dark(left):
+        left += 1
+    right = 0
+    while right < width - left and col_dark(width - 1 - right):
+        right += 1
+    return {"top": top, "bottom": bottom, "left": left, "right": right}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("frames", type=Path)
@@ -55,6 +84,7 @@ def main() -> int:
         "per_frame_diff": [],
         "flagged_frames": [],
         "blank_frames": [],
+        "black_border": {},
         "errors": [],
     }
 
@@ -86,6 +116,7 @@ def main() -> int:
         report["errors"].append(f"frame count {len(images)} != {args.expect_frames}")
 
     report["blank_frames"] = [name for name, im in images if is_blank(im)]
+    report["black_border"] = black_border(images[0][1])
 
     diffs = []
     for i in range(1, len(images)):
