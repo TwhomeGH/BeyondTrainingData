@@ -882,3 +882,49 @@ button.wide { width: 100%; }
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* 素材判定：採用／備選／淘汰。縮圖上直接給標籤，淘汰的壓暗。 */
+.thumb {
+  position: relative;
+}
+
+.thumb[data-verdict="reject"] img {
+  opacity: 0.4;
+}
+
+.thumb-badge {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+}
+
+.thumb-badge.adopt { background: #2f7d4f; }
+.thumb-badge.candidate { background: #8a6d1f; }
+.thumb-badge.reject { background: rgba(0, 0, 0, 0.65); color: #ccc; }
+
+.verdict-bar {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.verdict-btn {
+  flex: 1;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 14px;
+}
+
+.verdict-btn.on {
+  border-color: var(--ok);
+  color: var(--ok);
+  font-weight: 600;
+}

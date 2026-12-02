@@ -766,6 +766,8 @@ async function scanAssets(absDir, relDir, depth, groups) {
   }
   const files = [];
   const subdirs = [];
+  // 同一資料夾的判定（採用、備選、淘汰）存在 status.json，跟檔案放在一起。
+  const status = await readJson(path.join(absDir, 'status.json'), null);
   for (const ent of entries) {
     if (ent.name.startsWith('.')) continue;
     // `_still` 是 shot.py 抽出來的影片首帧，跟影片重複，不必當成素材列出來。
@@ -786,6 +788,8 @@ async function scanAssets(absDir, relDir, depth, groups) {
       bytes: st.size,
       mtime: st.mtimeMs,
       media: VIDEO_EXT.has(ext) ? 'video' : 'image',
+      verdict: status?.files?.[ent.name]?.verdict || null,
+      verdictNote: status?.files?.[ent.name]?.note || null,
     });
   }
   if (files.length) {
@@ -848,8 +852,7 @@ async function readPlannedShots() {
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-async function listAssets() {
-  const groups = [];
+async function listAssets() {  const groups = [];
   for (const root of ASSET_ROOTS) {
     const abs = path.join(ROOT, root);
     if (await exists(abs)) await scanAssets(abs, root, 0, groups);
@@ -914,6 +917,43 @@ async function listAssets() {
     shots: list,
     groups,
   };
+}
+
+/**
+ * 標記單一素材的判定。不搬檔案：
+ * 搬動會打断 README、manifest 與剛本裡的路徑，也丟掉實驗脈絡。
+ * 判定寫在資料夾自己的 status.json，跟素材放一起。
+ */
+const VERDICTS = new Set(['adopt', 'candidate', 'reject']);
+
+async function setVerdict(imagePath, verdict, note) {
+  const { norm } = resolveMedia(imagePath);
+  const cut = norm.lastIndexOf('/');
+  const dirRel = cut > 0 ? norm.slice(0, cut) : '';
+  const name = norm.slice(cut + 1);
+  if (!(dirRel.startsWith('EXP-01/Outputs/') || dirRel.startsWith('Releases/'))) {
+    throw new HttpError(403, '只能標記輸出與發佈目錄下的素材');
+  }
+
+  const statusAbs = path.join(ROOT, dirRel, 'status.json');
+  const status = (await readJson(statusAbs, null)) || {};
+  status.files = status.files && typeof status.files === 'object' ? status.files : {};
+
+  if (verdict === 'clear') {
+    delete status.files[name];
+  } else {
+    if (!VERDICTS.has(verdict)) throw new HttpError(400, 'verdict 只能是 adopt／candidate／reject');
+    // 只改判定時不要把原本的備註洗掉。
+    const prev = status.files[name] || {};
+    const keptNote = note === undefined || note === null ? (prev.note || '') : String(note).slice(0, 200);
+    status.files[name] = { verdict, note: keptNote };
+  }
+  status.updatedAt = new Date().toISOString();
+
+  const text = `${JSON.stringify(status, null, 2)}\n`;
+  await atomicWrite(statusAbs, text);
+  markDirty(`${dirRel}/status.json`, 'set', await hashBlob(text));
+  return { statusFile: `${dirRel}/status.json`, name, verdict };
 }
 
 // --------------------------------------------------------------------- 認證
@@ -1200,6 +1240,10 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/restore' && req.method === 'POST') {
     const body = await readBody(req);
     return json(res, 200, await restoreDoc(body.path, body.file, body.baseHash));
+  }
+  if (pathname === '/api/verdict' && req.method === 'POST') {
+    const body = await readBody(req);
+    return json(res, 200, await setVerdict(body.path, body.verdict, body.note));
   }
   if (pathname === '/api/commit' && req.method === 'POST') {
     const body = await readBody(req).catch(() => ({}));

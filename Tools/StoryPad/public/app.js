@@ -910,7 +910,12 @@ async function renderAssets() {
 
       const count = document.createElement('span');
       count.className = 'muted small';
-      count.textContent = `${g.fileCount}`;
+      const tally = { adopt: 0, candidate: 0, reject: 0 };
+      for (const f of g.files) if (f.verdict && tally[f.verdict] != null) tally[f.verdict]++;
+      const marked = tally.adopt + tally.candidate + tally.reject;
+      count.textContent = marked
+        ? `採用 ${tally.adopt} · 備選 ${tally.candidate} · 淘汰 ${tally.reject}`
+        : `${g.fileCount} 張`;
 
       btn.append(thumb, text, count);
       btn.addEventListener('click', () => showGroup(g));
@@ -921,6 +926,8 @@ async function renderAssets() {
 }
 
 /** 一個資料夾的圖片縮圖牆。 */
+const VERDICT_LABEL = { adopt: '採用', candidate: '備選', reject: '淘汰' };
+
 function showGroup(group) {
   openSheet(group.label, (body) => {
     const grid = document.createElement('div');
@@ -928,11 +935,21 @@ function showGroup(group) {
     group.files.forEach((file, index) => {
       const btn = document.createElement('button');
       btn.className = 'thumb';
+      if (file.verdict) btn.dataset.verdict = file.verdict;
+
       const img = document.createElement('img');
       img.loading = 'lazy';
       img.alt = file.name;
       img.src = thumbUrl(file.path, 320);
       btn.append(img);
+
+      if (file.verdict) {
+        const badge = document.createElement('span');
+        badge.className = `thumb-badge ${file.verdict}`;
+        badge.textContent = VERDICT_LABEL[file.verdict];
+        btn.append(badge);
+      }
+
       btn.addEventListener('click', () => showImage(group, index));
       grid.append(btn);
     });
@@ -940,7 +957,7 @@ function showGroup(group) {
   }, [{ label: '關閉', onClick: closeSheet }]);
 }
 
-/** 單張全尺寸檢視，可左右翻。 */
+/** 單張全尺寸檢視，可左右翻，並就地標記判定。 */
 function showImage(group, index) {
   const file = group.files[index];
   openSheet(file.name, (body) => {
@@ -954,6 +971,35 @@ function showImage(group, index) {
     meta.className = 'muted small';
     meta.textContent = `${index + 1} / ${group.files.length} · ${Math.round(file.bytes / 1024)} KB`;
     body.append(meta);
+
+    if (file.verdictNote) {
+      const note = document.createElement('div');
+      note.className = 'muted small';
+      note.textContent = file.verdictNote;
+      body.append(note);
+    }
+
+    // 就地標記：寫進同資料夾的 status.json，不動檔案本身。
+    const bar = document.createElement('div');
+    bar.className = 'verdict-bar';
+    for (const [value, label] of Object.entries(VERDICT_LABEL)) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.className = 'verdict-btn';
+      if (file.verdict === value) b.classList.add('on');
+      b.addEventListener('click', async () => {
+        try {
+          await api('/api/verdict', { method: 'POST', body: { path: file.path, verdict: value } });
+          file.verdict = value;
+          toast(`已標記為${label}`);
+          showImage(group, index);
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+      bar.append(b);
+    }
+    body.append(bar);
   }, [
     { label: '上一張', onClick: () => showImage(group, (index - 1 + group.files.length) % group.files.length) },
     { label: '下一張', onClick: () => showImage(group, (index + 1) % group.files.length) },

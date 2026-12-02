@@ -49,6 +49,18 @@ iPad 與電腦連同一個 Wi-Fi → Safari 開「平板」那一行 → 輸入�
 每顆左邊是**影片縮圖**，不播也知道內容；點一粒就在同一個視圖裡播放，返回回清單。
 圖片素材仍用抽廃（那是細部檢視，不是工作區）。
 
+## 素材判定（採用／備選／淘汰）
+
+素材**不搬動**，而是就地標記：每個素材資料夾可以有一份 `status.json`，記錄哪一張是採用、備選或淘汰。
+
+```json
+{ "files": { "LR_pose1.png": { "verdict": "reject", "note": "坐地上、房間變榻榻米" } } }
+```
+
+- 縮圖左下角直接顯示標籤，淘汰的壓暗；資料夾列顯示 `採用 3 · 備選 5 · 淘汰 18`
+- 全尺寸檢視下方三顆按鈕可就地改判定，寫入後由既有機制自動 commit
+- 為什麼不搬到資料夾：素材路徑被 manifest、README 與重跑剛本引用，搬動會打斷這些連結，也丟掉實驗脈絡
+
 ---
 
 ## 它會寫哪些檔案
@@ -190,4 +202,5 @@ Tools/StoryPad/
 | `GET /api/assets` | 回傳 `totals`（幾顆／幾秒）、`shots`（逐顆狀態與影片路徑）、`groups`（其餘素材目錄） |
 | `GET /media?path=…` | 唯一媒體入口，支援 `Range` |
 | `GET /thumb?path=…&w=320` | 縮圖（ffmpeg 抽帧，快取到 `.state/thumbs`，冷啟動约 140ms） |
+| `POST /api/verdict` | 標記素材判定：`{ path, verdict: adopt|candidate|reject, note? }` |
 | `GET /api/tree` | Markdown 目錄樹（原功能） |

@@ -1,14 +1,14 @@
 {
   "note": "素材判定。檔案不搬動，只標記，避免打斷 README、manifest 與剛本裡的路徑。",
-  "updatedAt": "2026-12-02T05:38:53.165Z",
+  "updatedAt": "2026-12-02T05:39:26.818Z",
   "files": {
     "LR_block_style_d0.70.png": {
       "verdict": "reject",
       "note": "3D 阻塞風格化：只是打光更好的 3D"
     },
     "LR_block_style_d0.85.png": {
-      "verdict": "candidate",
-      "note": ""
+      "verdict": "reject",
+      "note": "人物動畫化但背景仍平面 CG，透明頭髮"
     },
     "LR_father_640x360_d0.55.png": {
       "verdict": "reject",
@@ -105,6 +105,10 @@
     "LR_two_720_v3.png": {
       "verdict": "adopt",
       "note": "現行雙人圖：沙發旁站位＋已移除雜物桌"
+    },
+    "LR_block_style_d0.80.png": {
+      "verdict": "reject",
+      "note": ""
     }
   }
 }
