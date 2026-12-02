@@ -39,8 +39,9 @@ iPad 與電腦連同一個 Wi-Fi → Safari 開「平板」那一行 → 輸入�
 | 功能 | 寫入？ |
 | --- | --- |
 | 編輯 `.md`（含平板預覽、版本快照、搜尋） | 會 |
-| **成品面板**：列出 `EXP-01/Outputs`、`Releases` 的影片與圖片，可直接播放 | 唯讀 |
-| 預覽 `EXP-01` 的圖片 | 唯讀 |
+| **成品視圖**：列出 `EXP-01/Outputs`、`Releases` 的影片與圖片，按場景分組並可直接播放 | 唯讀 |
+| **服務視圖**：看 StoryPad／ComfyUI 狀態，啟動／停止 ComfyUI | 僅寫 `.state` 的 pid 記錄 |
+| 素材判定（採用／備選／淘汰） | 寫資料夾的 `status.json` |
 
 成品面板的數字是從 **`EXP-01/Shots/plan.json`（分母）＋ `Outputs/Video/` 的 manifest（分子）** 推導出來的，
 所以進度是「計畫 → 已渲出」兩層狀態，不需要另外維護一份進度表。
@@ -48,6 +49,24 @@ iPad 與電腦連同一個 Wi-Fi → Safari 開「平板」那一行 → 輸入�
 呈現方式：成品是**獨立視圖**（不是疊在編輯器上的抽廃）。頂部是「整片」（最新粗剪），下面按場景分組，
 每顆左邊是**影片縮圖**，不播也知道內容；點一粒就在同一個視圖裡播放，返回回清單。
 圖片素材仍用抽廃（那是細部檢視，不是工作區）。
+
+## 服務管理（ComfyUI）
+
+服務設定只有一份：`Studio/Config/services.json`（進 git）。右上角 ◍ 開啟服務視圖：
+
+| 顯示 | 意義 |
+| --- | --- |
+| 綠點／灰點 | 程序是否活著（ComfyUI 以 `/system_stats` 回答為準，不是「程序起來了」） |
+| `VRAM x / 4.0 GB` | 目前占用／全部，數字來自 ComfyUI 自己的回報 |
+| 啟動／停止 | 啟動約 20–40 秒（載入模型另計）；停止會終止整個程序樹 |
+
+實測：啟動 46 秒、停止 < 1 秒、pid 寫在 `.state/comfyui.pid`（StoryPad 重啟後仍能停掉它）。
+重複點「啟動」會被 409 擋下，不會開出兩個 ComfyUI。
+
+ComfyUI **預設不隨開機啟動**：閒置就佔 0.8 GB VRAM，只有要生圖才需要它。
+StoryPad 的開機自啟是 P2，尚未實作。
+
+---
 
 ## 素材判定（採用／備選／淘汰）
 
@@ -203,4 +222,7 @@ Tools/StoryPad/
 | `GET /media?path=…` | 唯一媒體入口，支援 `Range` |
 | `GET /thumb?path=…&w=320` | 縮圖（ffmpeg 抽帧，快取到 `.state/thumbs`，冷啟動约 140ms） |
 | `POST /api/verdict` | 標記素材判定：`{ path, verdict: adopt|candidate|reject, note? }` |
+| `GET /api/services` | StoryPad／ComfyUI 狀態與設定檔路徑 |
+| `POST /api/services/comfy/start` | 啟動 ComfyUI（等就緒才回傳，重複呼叫回 409） |
+| `POST /api/services/comfy/stop` | 停止 ComfyUI（taskkill /T，含子程序） |
 | `GET /api/tree` | Markdown 目錄樹（原功能） |
