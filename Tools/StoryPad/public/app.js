@@ -701,8 +701,16 @@ function closePreview() {
 // ------------------------------------------------------------------ 服務
 
 let servicesTimer = null;
-/** 啟動中旗標活在 JS，不被每 4 秒的重繪洗掉。 */
+/** 啟動中旗標活在 JS，不被輪詢的重繪洗掉。 */
 let servicesStarting = false;
+/** 建立一次、之後只換文字：整塊重建會讓畫面毎次閃一下，也會把日誌的滾動位置洗掉。 */
+const servicesUi = {
+  built: false,
+  spDot: null, spDetail: null,
+  comfyDot: null, comfyDetail: null, comfyBtn: null,
+  log: null, lastLog: '',
+  pairCode: null, pairMeta: null, pairFallback: null, pairBtn: null,
+};
 
 function fmtBytes(bytes) {
   if (!bytes) return '';
@@ -711,12 +719,113 @@ function fmtBytes(bytes) {
   return `${Math.round(bytes / 1024 / 1024)} MB`;
 }
 
+function buildServicesDom() {
+  const body = $('#services-body');
+  if (servicesUi.built) return;
+  body.textContent = '';
+
+  const row = (name) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'service-row';
+    const dot = document.createElement('span');
+    dot.className = 'service-dot off';
+    const info = document.createElement('div');
+    info.className = 'service-info';
+    const title = document.createElement('span');
+    title.className = 'service-name';
+    title.textContent = name;
+    const sub = document.createElement('span');
+    sub.className = 'muted small';
+    info.append(title, sub);
+    wrap.append(dot, info);
+    return { wrap, dot, sub };
+  };
+
+  const sp = row('StoryPad');
+  servicesUi.spDot = sp.dot;
+  servicesUi.spDetail = sp.sub;
+  body.append(sp.wrap);
+
+  const comfy = row('ComfyUI');
+  servicesUi.comfyDot = comfy.dot;
+  servicesUi.comfyDetail = comfy.sub;
+  const btn = document.createElement('button');
+  btn.addEventListener('click', onComfyToggle);
+  comfy.wrap.append(btn);
+  servicesUi.comfyBtn = btn;
+  body.append(comfy.wrap);
+
+  const log = document.createElement('pre');
+  log.className = 'log-box';
+  log.textContent = '（目前沒有輸出）';
+  servicesUi.log = log;
+  body.append(log);
+
+  const pairBox = document.createElement('div');
+  pairBox.className = 'pair-code-box';
+  const code = document.createElement('div');
+  code.className = 'pair-code';
+  const meta = document.createElement('div');
+  meta.className = 'muted small';
+  const fallback = document.createElement('div');
+  fallback.className = 'muted small';
+  fallback.textContent = '配對碼只在電腦上顯示（用 127.0.0.1 開啟本頁）。';
+  fallback.hidden = true;
+  const btn2 = document.createElement('button');
+  btn2.textContent = '重新產生';
+  btn2.addEventListener('click', async () => {
+    try {
+      await api('/api/pair/new', { method: 'POST' });
+      toast('已產生新的配對碼');
+      await refreshServices();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+  pairBox.append(code, meta, btn2, fallback);
+  servicesUi.pairCode = code;
+  servicesUi.pairMeta = meta;
+  servicesUi.pairBtn = btn2;
+  servicesUi.pairFallback = fallback;
+  body.append(pairBox);
+
+  const hint = document.createElement('p');
+  hint.className = 'muted small service-hint';
+  hint.textContent = '啟動 ComfyUI 約需 20–40 秒（載入模型另計）。停止會終止整個程序樹，正在生成的工作會中斷。';
+  body.append(hint);
+
+  servicesUi.built = true;
+}
+
+function setText(el, text) {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+
+async function onComfyToggle() {
+  const btn = servicesUi.comfyBtn;
+  const running = btn.dataset.running === '1';
+  const isStarting = !running;
+  if (isStarting) servicesStarting = true;
+  btn.disabled = true;
+  btn.textContent = isStarting ? '啟動中…' : '停止中…';
+  try {
+    await api(isStarting ? '/api/services/comfy/start' : '/api/services/comfy/stop', { method: 'POST' });
+    toast(isStarting ? 'ComfyUI 已就緒' : 'ComfyUI 已停止');
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    servicesStarting = false;
+  }
+  await refreshServices();
+}
+
 async function openServices() {
   $('#view-services').hidden = false;
-  await renderServices();
+  buildServicesDom();
+  await refreshServices();
   // 只在服務視圖開著時輪詢；關掉就停，不要在背景一直打。
   clearInterval(servicesTimer);
-  servicesTimer = setInterval(renderServices, 4000);
+  servicesTimer = setInterval(refreshServices, 5000);
 }
 
 function closeServices() {
@@ -725,126 +834,76 @@ function closeServices() {
   servicesTimer = null;
 }
 
-function serviceRow({ name, running, detail, action }) {
-  const row = document.createElement('div');
-  row.className = 'service-row';
-
-  const dot = document.createElement('span');
-  dot.className = `service-dot ${running ? 'on' : 'off'}`;
-
-  const info = document.createElement('div');
-  info.className = 'service-info';
-  const title = document.createElement('span');
-  title.className = 'service-name';
-  title.textContent = name;
-  const sub = document.createElement('span');
-  sub.className = 'muted small';
-  sub.textContent = detail;
-  info.append(title, sub);
-
-  row.append(dot, info);
-  if (action) row.append(action);
-  return row;
-}
-
-async function renderServices() {
-  const body = $('#services-body');
+async function refreshServices() {
   let data;
   try {
     data = await api('/api/services');
-  } catch (err) {
-    $('#services-sub').textContent = '';
+  } catch {
+    setText($('#services-sub'), '');
     return;
   }
 
-  $('#services-sub').textContent = `設定：${data.configFile}`;
-  body.textContent = '';
+  setText($('#services-sub'), `設定：${data.configFile}`);
 
   const sp = data.storypad;
-  body.append(serviceRow({
-    name: 'StoryPad',
-    running: sp.running,
-    detail: `port ${sp.port} · v${sp.version} · 自啟：${sp.autostart ? '開' : '關'}`,
-  }));
+  servicesUi.spDot.className = `service-dot ${sp.running ? 'on' : 'off'}`;
+  setText(servicesUi.spDetail, `port ${sp.port} · v${sp.version} · 自啟：${sp.autostart ? '開' : '關'}`);
 
   const comfy = data.comfyui;
+  servicesUi.comfyDot.className = `service-dot ${comfy.running ? 'on' : 'off'}`;
   const vram = comfy.running && comfy.vramTotal
     ? ` · VRAM ${fmtBytes(comfy.vramTotal - (comfy.vramFree || 0))} / ${fmtBytes(comfy.vramTotal)}`
     : '';
-  const detail = comfy.running
-    ? `執行中 · port ${comfy.port}${vram}`
-    : comfy.pathsOk
-      ? `已停止 · port ${comfy.port}`
-      : '已停止 · 設定檔路徑不存在';
+  setText(
+    servicesUi.comfyDetail,
+    comfy.running
+      ? `執行中 · port ${comfy.port}${vram}`
+      : comfy.pathsOk
+        ? `已停止 · port ${comfy.port}`
+        : '已停止 · 設定檔路徑不存在',
+  );
 
-  const btn = document.createElement('button');
+  const btn = servicesUi.comfyBtn;
   const starting = servicesStarting || comfy.starting;
-  if (!comfy.running) btn.className = 'primary';
-  btn.textContent = starting ? '啟動中…' : comfy.running ? '停止' : '啟動';
+  btn.dataset.running = comfy.running ? '1' : '0';
+  btn.className = comfy.running ? '' : 'primary';
   btn.disabled = starting || !comfy.pathsOk;
-  btn.addEventListener('click', async () => {
-    const isStarting = !comfy.running;
-    if (isStarting) servicesStarting = true;
-    btn.disabled = true;
-    btn.textContent = isStarting ? '啟動中…' : '停止中…';
-    try {
-      await api(isStarting ? '/api/services/comfy/start' : '/api/services/comfy/stop', { method: 'POST' });
-      toast(isStarting ? 'ComfyUI 已就緒' : 'ComfyUI 已停止');
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      servicesStarting = false;
-    }
-    await renderServices();
-  });
+  const label = starting ? '啟動中…' : comfy.running ? '停止' : '啟動';
+  if (btn.textContent !== label) btn.textContent = label;
 
-  body.append(serviceRow({ name: 'ComfyUI', running: comfy.running, detail, action: btn }));
-
-  // 日誌：不管有沒有視窗都能在這裡看，平板也看得到。
+  // 日誌：內容没變就不動 DOM；使用者往上滾時不要把他拉回最底。
   try {
     const log = await api('/api/services/comfy/log', { query: { lines: 30 } });
-    const pre = document.createElement('pre');
-    pre.className = 'log-box';
-    pre.textContent = log.lines.length ? log.lines.join('\n') : '（目前沒有輸出）';
-    body.append(pre);
+    const text = log.lines.length ? log.lines.join('\n') : '（目前沒有輸出）';
+    if (text !== servicesUi.lastLog) {
+      const pre = servicesUi.log;
+      const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+      pre.textContent = text;
+      servicesUi.lastLog = text;
+      if (atBottom) pre.scrollTop = pre.scrollHeight;
+    }
   } catch {}
 
   // 配對碼：只在電腦（127.0.0.1）顯示。
-  const pairBox = document.createElement('div');
-  pairBox.className = 'pair-code-box';
   try {
     const info = await api('/api/pair/code');
-    const code = document.createElement('div');
-    code.className = 'pair-code';
-    code.textContent = info.code;
-    const meta = document.createElement('div');
-    meta.className = 'muted small';
-    meta.textContent = `剩 ${Math.max(0, Math.floor(info.expiresInSeconds / 60))} 分 ${info.expiresInSeconds % 60} 秒 · 已配對 ${info.devices}/${info.maxDevices} 台`;
-    const btn2 = document.createElement('button');
-    btn2.textContent = '重新產生';
-    btn2.addEventListener('click', async () => {
-      try {
-        await api('/api/pair/new', { method: 'POST' });
-        toast('已產生新的配對碼');
-        await renderServices();
-      } catch (err) {
-        toast(err.message);
-      }
-    });
-    pairBox.append(code, meta, btn2);
+    servicesUi.pairCode.hidden = false;
+    servicesUi.pairMeta.hidden = false;
+    servicesUi.pairBtn.hidden = false;
+    servicesUi.pairFallback.hidden = true;
+    setText(servicesUi.pairCode, info.code);
+    setText(
+      servicesUi.pairMeta,
+      `剩 ${Math.max(0, Math.floor(info.expiresInSeconds / 60))} 分 ${info.expiresInSeconds % 60} 秒 · 已配對 ${info.devices}/${info.maxDevices} 台`,
+    );
   } catch {
-    const p = document.createElement('div');
-    p.className = 'muted small';
-    p.textContent = '配對碼只在電腦上顯示（用 127.0.0.1 開啟本頁）。';
-    pairBox.append(p);
+    servicesUi.pairCode.hidden = true;
+    servicesUi.pairMeta.hidden = true;
+    servicesUi.pairBtn.hidden = true;
+    servicesUi.pairFallback.hidden = false;
   }
-  body.append(pairBox);
-
-  const hint = document.createElement('p');
-  hint.className = 'muted small service-hint';
-  hint.textContent = '啟動 ComfyUI 約需 20–40 秒（載入模型另計）。停止會終止整個程序樹，正在生成的工作會中斷。';
-  body.append(hint);
 }
+
 
 // ------------------------------------------------------------------ 成品
 
@@ -1534,7 +1593,7 @@ $('#btn-new').addEventListener('click', showNew);
 $('#btn-assets').addEventListener('click', openAssets);
 $('#btn-services').addEventListener('click', openServices);
 $('#btn-services-back').addEventListener('click', closeServices);
-$('#btn-services-refresh').addEventListener('click', renderServices);
+$('#btn-services-refresh').addEventListener('click', refreshServices);
 $('#btn-assets-back').addEventListener('click', () => {
   // 播放中按返回 → 回鏡頭清單；清單按返回 → 關掉成品視圖
   if ($('#assets-body').dataset.player === '1') renderAssets();
