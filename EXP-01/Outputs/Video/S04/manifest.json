@@ -1,0 +1,142 @@
+{
+  "shot": "S04",
+  "generatedAt": "2026-12-02T02:29:02+00:00",
+  "tool": "Studio/Tools/clip/shot.py",
+  "spec": {
+    "shot": "S04",
+    "source": "Assets/Scenes/Candidates/SCENE-03-clean-v1.png",
+    "crop": [
+      1240,
+      150,
+      400,
+      225
+    ],
+    "clip": {
+      "fps": 24,
+      "duration": 3.0,
+      "zoom": 1.1,
+      "ease": true
+    },
+    "expect": {
+      "width": 640,
+      "height": 360
+    },
+    "output": "Outputs/Video/S04/S04_2.5d_640x360_3s.mp4"
+  },
+  "source": {
+    "path": "Assets/Scenes/Candidates/SCENE-03-clean-v1.png",
+    "sha256": "a29ae1a56cefc07bd07391d7aab4f1895eb8bf54d738791e4edc90c7cfd35020"
+  },
+  "clip": {
+    "fps": 24,
+    "duration": 3.0,
+    "zoom": 1.1,
+    "ease": true,
+    "frames": 72
+  },
+  "output": {
+    "file": "Outputs/Video/S04/S04_2.5d_640x360_3s.mp4",
+    "bytes": 95722,
+    "sha256": "ffa722ea70a797d9791b6ec44aba3a935deef9ebc256b946a90515ca05fa3b2f"
+  },
+  "probe": {
+    "width": 640,
+    "height": 360,
+    "frames": 72,
+    "avg_frame_rate": "24/1",
+    "duration": 3.0
+  },
+  "qa": {
+    "frames": 72,
+    "spec": {
+      "width": 640,
+      "height": 360
+    },
+    "mean_abs_diff": 0.65,
+    "max_abs_diff": 0.97,
+    "per_frame_diff": [
+      0.07,
+      0.03,
+      0.06,
+      0.44,
+      0.3,
+      0.25,
+      0.32,
+      0.54,
+      0.43,
+      0.44,
+      0.47,
+      0.62,
+      0.64,
+      0.63,
+      0.64,
+      0.74,
+      0.71,
+      0.75,
+      0.76,
+      0.83,
+      0.86,
+      0.81,
+      0.83,
+      0.86,
+      0.91,
+      0.86,
+      0.87,
+      0.97,
+      0.95,
+      0.89,
+      0.9,
+      0.93,
+      0.94,
+      0.93,
+      0.89,
+      0.96,
+      0.93,
+      0.92,
+      0.87,
+      0.95,
+      0.91,
+      0.91,
+      0.85,
+      0.91,
+      0.86,
+      0.88,
+      0.75,
+      0.8,
+      0.84,
+      0.76,
+      0.72,
+      0.76,
+      0.75,
+      0.7,
+      0.65,
+      0.66,
+      0.62,
+      0.62,
+      0.54,
+      0.6,
+      0.5,
+      0.46,
+      0.47,
+      0.39,
+      0.35,
+      0.28,
+      0.31,
+      0.2,
+      0.14,
+      0.06,
+      0.05
+    ],
+    "flagged_frames": [],
+    "blank_frames": [],
+    "black_border": {
+      "top": 0,
+      "bottom": 0,
+      "left": 0,
+      "right": 0
+    },
+    "errors": []
+  },
+  "verdict": "通過",
+  "errors": []
+}
