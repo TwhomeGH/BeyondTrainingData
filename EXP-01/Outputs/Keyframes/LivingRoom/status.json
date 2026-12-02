@@ -1,0 +1,110 @@
+{
+  "note": "素材判定。檔案不搬動，只標記，避免打斷 README、manifest 與剛本裡的路徑。",
+  "updatedAt": "2026-12-02T05:38:53.165Z",
+  "files": {
+    "LR_block_style_d0.70.png": {
+      "verdict": "reject",
+      "note": "3D 阻塞風格化：只是打光更好的 3D"
+    },
+    "LR_block_style_d0.85.png": {
+      "verdict": "candidate",
+      "note": ""
+    },
+    "LR_father_640x360_d0.55.png": {
+      "verdict": "reject",
+      "note": "沙發上蜷縮的小人"
+    },
+    "LR_father_640x360_d0.70.png": {
+      "verdict": "reject",
+      "note": "手臂壓在碗上的怪異特寫"
+    },
+    "LR_father_720_openpose.png": {
+      "verdict": "candidate",
+      "note": "人在背景、房間最好，已被遮罩版取代"
+    },
+    "LR_father_close_640x360_blend.png": {
+      "verdict": "reject",
+      "note": "alpha 融合：像浮在空中的頭"
+    },
+    "LR_father_close_640x360_comp.png": {
+      "verdict": "reject",
+      "note": "硬貼臉：白色方框可見"
+    },
+    "LR_father_close_640x360_d0.50.png": {
+      "verdict": "reject",
+      "note": "臉對但白底一起保留"
+    },
+    "LR_father_headfix_v1.png": {
+      "verdict": "reject",
+      "note": "換臉 inpaint：白框、身體消失"
+    },
+    "LR_father_inpaint_openpose_720.png": {
+      "verdict": "adopt",
+      "note": "S15 基礎：遮罩＋openpose 首次正確入景"
+    },
+    "LR_father_inpaint_v1.png": {
+      "verdict": "reject",
+      "note": "VAEEncodeForInpaint 重畫整張，無人"
+    },
+    "LR_father_inpaint_v2.png": {
+      "verdict": "reject",
+      "note": "換遮罩與提示詞仍無人"
+    },
+    "LR_father_inpaint_v3.png": {
+      "verdict": "reject",
+      "note": "剪影被讀成橫躺的腿"
+    },
+    "LR_father_openpose_v1.png": {
+      "verdict": "reject",
+      "note": "坐地上、房間變榻榻米"
+    },
+    "LR_father_openpose_v2.png": {
+      "verdict": "reject",
+      "note": "骨架被讀成兩個人"
+    },
+    "LR_father_openpose_v3.png": {
+      "verdict": "reject",
+      "note": "denoise 0.50 完全沒人"
+    },
+    "LR_father_openpose_v4.png": {
+      "verdict": "candidate",
+      "note": "單人坐沙發，偏年輕"
+    },
+    "LR_father_openpose_v5.png": {
+      "verdict": "reject",
+      "note": "有年紀但房間跑到別的屋子"
+    },
+    "LR_father_openpose_v6.png": {
+      "verdict": "candidate",
+      "note": "房間保留最好，人偏年輕"
+    },
+    "LR_res1280.png": {
+      "verdict": "adopt",
+      "note": "720p 空景底圖，佈景起點"
+    },
+    "LR_res960.png": {
+      "verdict": "candidate",
+      "note": "解析度測試用"
+    },
+    "LR_two_640x360_d0.55.png": {
+      "verdict": "reject",
+      "note": "兩人提示詞只生成一人"
+    },
+    "LR_two_640x360_d0.70.png": {
+      "verdict": "reject",
+      "note": "兩人出現但整個房間被換掉"
+    },
+    "LR_two_720_v1.png": {
+      "verdict": "reject",
+      "note": "兒子站太遠，讀不出對話關係"
+    },
+    "LR_two_720_v2.png": {
+      "verdict": "candidate",
+      "note": "兩人靠近了，但手邊多一張雜物桌"
+    },
+    "LR_two_720_v3.png": {
+      "verdict": "adopt",
+      "note": "現行雙人圖：沙發旁站位＋已移除雜物桌"
+    }
+  }
+}
