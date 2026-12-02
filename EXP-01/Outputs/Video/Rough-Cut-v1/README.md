@@ -4,7 +4,8 @@
 | --- | --- |
 | `rough-cut-v1.mp4` | 12 fps、ffmpeg zoompan 版（畫面會抖，已淘汰） |
 | `rough-cut-v2.mp4` | 24 fps、子像素版（姿勢尚未區隔） |
-| `rough-cut-v3.mp4` | **現行**：加入打字姿勢與空椅版 |
+| `rough-cut-v3.mp4` | 加入打字姿勢與空椅版（43 秒） |
+| `rough-cut-v4.mp4` | **現行**：加入客廳四顆，60 秒 15 顆 |
 
 ## v2 規格
 
