@@ -1,0 +1,16 @@
+{
+  "1": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": "Anything-v5.0-PRT-RE.safetensors" } },
+  "2": { "class_type": "LoadImage", "inputs": { "image": "LR_res1280.png" } },
+  "3": { "class_type": "ImageScale", "inputs": { "image": ["2", 0], "width": 1280, "height": 720, "upscale_method": "lanczos", "crop": "disabled" } },
+  "4": { "class_type": "LoadImage", "inputs": { "image": "pose-seated-720offset.png" } },
+  "5": { "class_type": "ControlNetLoader", "inputs": { "control_net_name": "control_v11p_sd15_openpose.pth" } },
+  "6": { "class_type": "CLIPTextEncode", "inputs": { "text": "an elderly taiwanese father in his fifties with short grey hair and deep wrinkles sitting on the beige sofa, tired eyes, dark navy cardigan over a striped polo shirt, hands on his lap, dim living room at night, warm floor lamp light, japanese anime film style, hand-painted background", "clip": ["1", 1] } },
+  "7": { "class_type": "CLIPTextEncode", "inputs": { "text": "empty sofa, no person, text, watermark, signature, deformed limbs, extra people, bright daylight, collage", "clip": ["1", 1] } },
+  "8": { "class_type": "ControlNetApplyAdvanced", "inputs": { "positive": ["6", 0], "negative": ["7", 0], "control_net": ["5", 0], "image": ["4", 0], "strength": 0.9, "start_percent": 0.0, "end_percent": 1.0 } },
+  "9": { "class_type": "LoadImageMask", "inputs": { "image": "father-seat-mask-720.png", "channel": "red" } },
+  "10": { "class_type": "VAEEncode", "inputs": { "pixels": ["3", 0], "vae": ["1", 2] } },
+  "11": { "class_type": "SetLatentNoiseMask", "inputs": { "samples": ["10", 0], "mask": ["9", 0] } },
+  "12": { "class_type": "KSampler", "inputs": { "model": ["1", 0], "positive": ["8", 0], "negative": ["8", 1], "latent_image": ["11", 0], "seed": 20261320, "steps": 28, "cfg": 7.5, "sampler_name": "dpmpp_2m", "scheduler": "karras", "denoise": 1.0 } },
+  "13": { "class_type": "VAEDecode", "inputs": { "samples": ["12", 0], "vae": ["1", 2] } },
+  "14": { "class_type": "SaveImage", "inputs": { "images": ["13", 0], "filename_prefix": "LR_inpaint_pose720" } }
+}
