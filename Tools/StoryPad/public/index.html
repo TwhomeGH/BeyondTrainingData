@@ -22,6 +22,7 @@
         <span id="repo-name" class="muted small"></span>
       </div>
       <div class="bar-actions">
+        <button id="btn-services" class="icon" aria-label="服務">◍</button>
         <button id="btn-assets" class="icon" aria-label="成品">▤</button>
         <button id="btn-theme" class="icon" aria-label="切換主題">◐</button>
         <button id="btn-new" class="primary" aria-label="新增檔案">＋</button>
@@ -98,6 +99,21 @@
       <div class="bar-actions"></div>
     </header>
     <div id="assets-body" class="scroll assets-body"></div>
+  </section>
+
+  <!-- 服務（ComfyUI／StoryPad 狀態與起停） -->
+  <section id="view-services" class="view overlay" hidden>
+    <header class="bar">
+      <button id="btn-services-back" class="icon" aria-label="返回">←</button>
+      <div class="bar-title col">
+        <span class="ellipsis">服務</span>
+        <span id="services-sub" class="muted small"></span>
+      </div>
+      <div class="bar-actions">
+        <button id="btn-services-refresh" class="icon" aria-label="重新整理">↻</button>
+      </div>
+    </header>
+    <div id="services-body" class="scroll assets-body"></div>
   </section>
 
   <!-- 配對 -->

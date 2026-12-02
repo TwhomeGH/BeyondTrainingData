@@ -1,0 +1,15 @@
+{
+  "_note": "服務設定。路徑是這台機器專屬的，換機器要改這三個路徑。",
+  "storypad": {
+    "port": 4321,
+    "autostart": false
+  },
+  "comfyui": {
+    "port": 8188,
+    "dir": "H:\\ComfyUI_windows_portable",
+    "python": "H:\\ComfyUI_windows_portable\\python_embeded\\python.exe",
+    "script": "H:\\ComfyUI_windows_portable\\ComfyUI\\main.py",
+    "args": ["--lowvram", "--disable-cuda-malloc"],
+    "startTimeoutSeconds": 120
+  }
+}

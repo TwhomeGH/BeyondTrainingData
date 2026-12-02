@@ -928,3 +928,45 @@ button.wide { width: 100%; }
   color: var(--ok);
   font-weight: 600;
 }
+
+/* 服務視圖：一眼看両個程序在不在。 */
+.service-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.service-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.service-dot.on { background: var(--ok); }
+.service-dot.off { background: var(--line-strong); }
+
+.service-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.service-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.service-row > button {
+  flex: none;
+  min-width: 84px;
+}
+
+.service-hint {
+  margin-top: 14px;
+  line-height: 1.6;
+}

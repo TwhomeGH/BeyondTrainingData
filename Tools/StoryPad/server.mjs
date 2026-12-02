@@ -738,7 +738,166 @@ async function searchDocs(query) {
   return results;
 }
 
-// ---------------------------------------------------------------- 成品索引
+// ---------------------------------------------------------------- 服務管理
+
+/**
+ * 只做「看状態、起停 ComfyUI」。不做模型管理、不管 job queue。
+ * 設定只有一份：Studio/Config/services.json，UI 看到的就是実際會執行的東西。
+ */
+const SERVICES_FILE = path.join(ROOT, 'Studio', 'Config', 'services.json');
+const COMFY_PID_FILE = path.join(STATE_DIR, 'comfyui.pid');
+
+const SERVICE_DEFAULTS = {
+  storypad: { port: 4321, autostart: false },
+  comfyui: {
+    port: 8188,
+    dir: '',
+    python: '',
+    script: '',
+    args: [],
+    startTimeoutSeconds: 120,
+  },
+};
+
+let SERVICES = null;
+
+async function loadServices() {
+  const raw = await readJson(SERVICES_FILE, null);
+  SERVICES = {
+    storypad: { ...SERVICE_DEFAULTS.storypad, ...(raw?.storypad || {}) },
+    comfyui: { ...SERVICE_DEFAULTS.comfyui, ...(raw?.comfyui || {}) },
+  };
+  return SERVICES;
+}
+
+function readComfyPid() {
+  try {
+    const pid = Number(fssync.readFileSync(COMFY_PID_FILE, 'utf8').trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function pidAlive(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function probeComfy(port, timeoutMs = 1500) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/system_stats`, { signal: ctrl.signal });
+    if (!res.ok) return { running: false };
+    const data = await res.json().catch(() => null);
+    const dev = data?.devices?.[0];
+    return {
+      running: true,
+      vramTotal: dev?.vram_total ?? null,
+      vramFree: dev?.vram_free ?? null,
+    };
+  } catch {
+    return { running: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function comfyStatus() {
+  const cfg = SERVICES?.comfyui || SERVICE_DEFAULTS.comfyui;
+  const probe = await probeComfy(cfg.port);
+  const pid = readComfyPid();
+  const pathsOk = Boolean(cfg.python && cfg.script && fssync.existsSync(cfg.python) && fssync.existsSync(cfg.script));
+  return {
+    port: cfg.port,
+    running: probe.running,
+    starting: comfyStartInFlight,
+    pid: pidAlive(pid) ? pid : null,
+    managed: pidAlive(pid),
+    pathsOk,
+    vramTotal: probe.vramTotal ?? null,
+    vramFree: probe.vramFree ?? null,
+    startTimeoutSeconds: cfg.startTimeoutSeconds,
+  };
+}
+
+let comfyStartInFlight = false;
+
+async function startComfy() {
+  const cfg = SERVICES?.comfyui || SERVICE_DEFAULTS.comfyui;
+  // 同一次啟動可能要 40 秒以上；沒有這個鎖，連點兩下會開兩個 ComfyUI。
+  if (comfyStartInFlight) throw new HttpError(409, 'ComfyUI 正在啟動中，請等它回答');
+  comfyStartInFlight = true;
+  try {
+    return await startComfyOnce(cfg);
+  } finally {
+    comfyStartInFlight = false;
+  }
+}
+
+async function startComfyOnce(cfg) {
+  const status = await comfyStatus();
+  if (status.running) return { started: true, already: true };
+  if (!cfg.python || !cfg.script || !fssync.existsSync(cfg.python) || !fssync.existsSync(cfg.script)) {
+    throw new HttpError(400, 'services.json 的 comfyui.python／script 路徑不存在');
+  }
+
+  const child = spawn(
+    cfg.python,
+    ['-s', cfg.script, '--port', String(cfg.port), ...(cfg.args || [])],
+    { cwd: cfg.dir || undefined, detached: true, windowsHide: true, stdio: 'ignore' },
+  );
+  child.unref();
+  fssync.mkdirSync(STATE_DIR, { recursive: true });
+  fssync.writeFileSync(COMFY_PID_FILE, `${child.pid}\n`);
+
+  // 等它真的回答 /system_stats，而不是「程序起來了」就回報成功。
+  const deadline = Date.now() + (cfg.startTimeoutSeconds || 120) * 1000;
+  while (Date.now() < deadline) {
+    const probe = await probeComfy(cfg.port, 1500);
+    if (probe.running) {
+      return { started: true, pid: child.pid };
+    }
+    if (!pidAlive(child.pid)) {
+      throw new HttpError(500, 'ComfyUI 程序已退出，請看它的輸出（可能是模型或參數錯誤）');
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new HttpError(504, `等了 ${cfg.startTimeoutSeconds} 秒仍未就緒`);
+}
+
+async function stopComfy() {
+  const pid = readComfyPid();
+  if (!pidAlive(pid)) {
+    fssync.rmSync(COMFY_PID_FILE, { force: true });
+    return { stopped: true, already: true };
+  }
+  await runProcess('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => {});
+  fssync.rmSync(COMFY_PID_FILE, { force: true });
+  return { stopped: true, pid };
+}
+
+async function servicesSnapshot() {
+  if (!SERVICES) await loadServices();
+  return {
+    storypad: {
+      port: ACTUAL_PORT || CONFIG.port,
+      running: true,
+      version: VERSION,
+      autostart: Boolean(SERVICES.storypad.autostart),
+    },
+    comfyui: await comfyStatus(),
+    configFile: 'Studio/Config/services.json',
+  };
+}
+
+// ------------------------------------------------------------- 成品索引
 
 /**
  * 成品索引：不想引入資料庫，也不想讓媒體進 Markdown 內容樹。
@@ -1014,6 +1173,8 @@ function isAuthed(req, url) {
  * fetch 127.0.0.1 讀寫你的稿（DNS rebinding / CSRF）。
  */
 const ADVERTISED = { port: 0, ips: [] };
+/** 實際綁定的埠（可能因占用而換），供服務狀態回報使用。 */
+let ACTUAL_PORT = 0;
 
 function lanAddresses() {
   const ips = [];
@@ -1245,6 +1406,12 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     return json(res, 200, await setVerdict(body.path, body.verdict, body.note));
   }
+  if (pathname === '/api/services/comfy/start' && req.method === 'POST') {
+    return json(res, 200, await startComfy());
+  }
+  if (pathname === '/api/services/comfy/stop' && req.method === 'POST') {
+    return json(res, 200, await stopComfy());
+  }
   if (pathname === '/api/commit' && req.method === 'POST') {
     const body = await readBody(req).catch(() => ({}));
     if (body.path) {
@@ -1275,6 +1442,9 @@ async function handleApi(req, res, url) {
 
     case '/api/assets':
       return json(res, 200, await listAssets());
+
+    case '/api/services':
+      return json(res, 200, await servicesSnapshot());
 
     case '/api/file': {
       if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
@@ -1555,6 +1725,7 @@ function openBrowser(url) {
 }
 
 async function start() {
+  await loadServices();
   await initGit();
   const resumed = await loadPending();
   console.log(`[storypad] root: ${ROOT}`);
@@ -1591,6 +1762,7 @@ async function start() {
 
   ADVERTISED.port = port;
   ADVERTISED.ips = lanAddresses();
+  ACTUAL_PORT = port;
   fssync.writeFileSync(PORT_FILE, String(port), 'utf8');
 
   const urls = lanUrls(port);

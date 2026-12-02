@@ -698,6 +698,114 @@ function closePreview() {
   else $('#view-empty').hidden = false;
 }
 
+// ------------------------------------------------------------------ 服務
+
+let servicesTimer = null;
+/** 啟動中旗標活在 JS，不被每 4 秒的重繪洗掉。 */
+let servicesStarting = false;
+
+function fmtBytes(bytes) {
+  if (!bytes) return '';
+  const gb = bytes / 1024 / 1024 / 1024;
+  if (gb >= 1) return `${gb.toFixed(1)} GB`;
+  return `${Math.round(bytes / 1024 / 1024)} MB`;
+}
+
+async function openServices() {
+  $('#view-services').hidden = false;
+  await renderServices();
+  // 只在服務視圖開著時輪詢；關掉就停，不要在背景一直打。
+  clearInterval(servicesTimer);
+  servicesTimer = setInterval(renderServices, 4000);
+}
+
+function closeServices() {
+  $('#view-services').hidden = true;
+  clearInterval(servicesTimer);
+  servicesTimer = null;
+}
+
+function serviceRow({ name, running, detail, action }) {
+  const row = document.createElement('div');
+  row.className = 'service-row';
+
+  const dot = document.createElement('span');
+  dot.className = `service-dot ${running ? 'on' : 'off'}`;
+
+  const info = document.createElement('div');
+  info.className = 'service-info';
+  const title = document.createElement('span');
+  title.className = 'service-name';
+  title.textContent = name;
+  const sub = document.createElement('span');
+  sub.className = 'muted small';
+  sub.textContent = detail;
+  info.append(title, sub);
+
+  row.append(dot, info);
+  if (action) row.append(action);
+  return row;
+}
+
+async function renderServices() {
+  const body = $('#services-body');
+  let data;
+  try {
+    data = await api('/api/services');
+  } catch (err) {
+    $('#services-sub').textContent = '';
+    return;
+  }
+
+  $('#services-sub').textContent = `設定：${data.configFile}`;
+  body.textContent = '';
+
+  const sp = data.storypad;
+  body.append(serviceRow({
+    name: 'StoryPad',
+    running: sp.running,
+    detail: `port ${sp.port} · v${sp.version} · 自啟：${sp.autostart ? '開' : '關'}`,
+  }));
+
+  const comfy = data.comfyui;
+  const vram = comfy.running && comfy.vramTotal
+    ? ` · VRAM ${fmtBytes(comfy.vramTotal - (comfy.vramFree || 0))} / ${fmtBytes(comfy.vramTotal)}`
+    : '';
+  const detail = comfy.running
+    ? `執行中 · port ${comfy.port}${vram}`
+    : comfy.pathsOk
+      ? `已停止 · port ${comfy.port}`
+      : '已停止 · 設定檔路徑不存在';
+
+  const btn = document.createElement('button');
+  const starting = servicesStarting || comfy.starting;
+  if (!comfy.running) btn.className = 'primary';
+  btn.textContent = starting ? '啟動中…' : comfy.running ? '停止' : '啟動';
+  btn.disabled = starting || !comfy.pathsOk;
+  btn.addEventListener('click', async () => {
+    const isStarting = !comfy.running;
+    if (isStarting) servicesStarting = true;
+    btn.disabled = true;
+    btn.textContent = isStarting ? '啟動中…' : '停止中…';
+    try {
+      await api(isStarting ? '/api/services/comfy/start' : '/api/services/comfy/stop', { method: 'POST' });
+      toast(isStarting ? 'ComfyUI 已就緒' : 'ComfyUI 已停止');
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      servicesStarting = false;
+    }
+    await renderServices();
+  });
+
+  body.append(serviceRow({ name: 'ComfyUI', running: comfy.running, detail, action: btn }));
+
+  const hint = document.createElement('p');
+  hint.className = 'muted small service-hint';
+  hint.textContent = '啟動 ComfyUI 約需 20–40 秒（載入模型另計）。停止會終止整個程序樹，正在生成的工作會中斷。';
+  body.append(hint);
+}
+
 // ------------------------------------------------------------------ 成品
 
 function mediaUrl(path) {
@@ -1384,6 +1492,9 @@ $('#btn-back').addEventListener('click', leaveEditor);
 $('#btn-preview-close').addEventListener('click', closePreview);
 $('#btn-new').addEventListener('click', showNew);
 $('#btn-assets').addEventListener('click', openAssets);
+$('#btn-services').addEventListener('click', openServices);
+$('#btn-services-back').addEventListener('click', closeServices);
+$('#btn-services-refresh').addEventListener('click', renderServices);
 $('#btn-assets-back').addEventListener('click', () => {
   // 播放中按返回 → 回鏡頭清單；清單按返回 → 關掉成品視圖
   if ($('#assets-body').dataset.player === '1') renderAssets();
