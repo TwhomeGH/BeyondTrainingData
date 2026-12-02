@@ -3,6 +3,7 @@
   "project": "EXP-01",
   "generatedAt": "2026-12-02",
   "workflow": "Studio/Workflows/ComfyUI/keyframe_sd15_img2img_scene_640x360_v1.json",
+  "workflowSha256": "bd1e833de8d711581fcfdb28c7cf47bbe52225dd0aa72d25e2f6aeacbcbc4010",
   "model": "Anything-v5.0-PRT-RE.safetensors",
   "environment": { "comfyui": "0.34.0", "torch": "2.13.0+cu130", "gpu": "GTX 1650 4GB" },
   "settings": {
