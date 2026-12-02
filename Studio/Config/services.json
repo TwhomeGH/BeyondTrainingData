@@ -9,7 +9,10 @@
     "dir": "H:\\ComfyUI_windows_portable",
     "python": "H:\\ComfyUI_windows_portable\\python_embeded\\python.exe",
     "script": "H:\\ComfyUI_windows_portable\\ComfyUI\\main.py",
-    "args": ["--lowvram", "--disable-cuda-malloc"],
+    "args": [
+      "--lowvram",
+      "--disable-cuda-malloc"
+    ],
     "startTimeoutSeconds": 120
   }
 }

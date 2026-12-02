@@ -60,8 +60,28 @@ iPad 與電腦連同一個 Wi-Fi → Safari 開「平板」那一行 → 輸入�
 | `VRAM x / 4.0 GB` | 目前占用／全部，數字來自 ComfyUI 自己的回報 |
 | 啟動／停止 | 啟動約 20–40 秒（載入模型另計）；停止會終止整個程序樹 |
 
-實測：啟動 46 秒、停止 < 1 秒、pid 寫在 `.state/comfyui.pid`（StoryPad 重啟後仍能停掉它）。
+實測：啟動 14–46 秒（冷/熱快取差異）、停止 < 1 秒、pid 寫在 `.state/comfyui.pid`（StoryPad 重啟後仍能停掉它）。
 重複點「啟動」會被 409 擋下，不會開出兩個 ComfyUI。
+
+### 輸出要看哪裡
+
+ComfyUI 的輸出現在走三路：
+
+| 去處 | 用途 |
+| --- | --- |
+| `.state/logs/comfyui.log` | 事後查（最多 5 MB，滿了就重來） |
+| StoryPad 自己的終端 | 用 `start.cmd` 啟動 StoryPad 時，ComfyUI 的輸出直接印在同一個視窗 |
+| 服務頁的日誌框 | 平板也看得到，不用碰電腦 |
+
+> 不要用「另開一個 CMD 視窗」的做法：實測 `cmd /c start` 在非互動啟動的環境下
+> 開不出可見視窗，而且 pid 檔也寫不出來（等 120 秒後失敗）。
+
+### 配對碼
+
+服務頁會顯示目前配對碼、剩餘時間、已配對台數，可**重新產生**（重置嘗試次數與 10 分鐘倒數）。
+
+- 只在 **127.0.0.1（本機）** 顯示；平板開這頁會看到「配對碼只在電腦上顯示」
+- 理由：已配對裝置若能拿到配對碼，就能不斷新增裝置，等於把配對碼變成公開資訊
 
 ComfyUI **預設不隨開機啟動**：閒置就佔 0.8 GB VRAM，只有要生圖才需要它。
 StoryPad 的開機自啟是 P2，尚未實作。
@@ -223,6 +243,9 @@ Tools/StoryPad/
 | `GET /thumb?path=…&w=320` | 縮圖（ffmpeg 抽帧，快取到 `.state/thumbs`，冷啟動约 140ms） |
 | `POST /api/verdict` | 標記素材判定：`{ path, verdict: adopt|candidate|reject, note? }` |
 | `GET /api/services` | StoryPad／ComfyUI 狀態與設定檔路徑 |
+| `GET /api/services/comfy/log` | ComfyUI 日誌尾巴（預設 60 行） |
+| `GET /api/pair/code` | 目前配對碼（僅限本機呼叫） |
+| `POST /api/pair/new` | 重新產生配對碼（僅限本機呼叫） |
 | `POST /api/services/comfy/start` | 啟動 ComfyUI（等就緒才回傳，重複呼叫回 409） |
 | `POST /api/services/comfy/stop` | 停止 ComfyUI（taskkill /T，含子程序） |
 | `GET /api/tree` | Markdown 目錄樹（原功能） |

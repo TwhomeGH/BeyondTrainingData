@@ -800,6 +800,46 @@ async function renderServices() {
 
   body.append(serviceRow({ name: 'ComfyUI', running: comfy.running, detail, action: btn }));
 
+  // 日誌：不管有沒有視窗都能在這裡看，平板也看得到。
+  try {
+    const log = await api('/api/services/comfy/log', { query: { lines: 30 } });
+    const pre = document.createElement('pre');
+    pre.className = 'log-box';
+    pre.textContent = log.lines.length ? log.lines.join('\n') : '（目前沒有輸出）';
+    body.append(pre);
+  } catch {}
+
+  // 配對碼：只在電腦（127.0.0.1）顯示。
+  const pairBox = document.createElement('div');
+  pairBox.className = 'pair-code-box';
+  try {
+    const info = await api('/api/pair/code');
+    const code = document.createElement('div');
+    code.className = 'pair-code';
+    code.textContent = info.code;
+    const meta = document.createElement('div');
+    meta.className = 'muted small';
+    meta.textContent = `剩 ${Math.max(0, Math.floor(info.expiresInSeconds / 60))} 分 ${info.expiresInSeconds % 60} 秒 · 已配對 ${info.devices}/${info.maxDevices} 台`;
+    const btn2 = document.createElement('button');
+    btn2.textContent = '重新產生';
+    btn2.addEventListener('click', async () => {
+      try {
+        await api('/api/pair/new', { method: 'POST' });
+        toast('已產生新的配對碼');
+        await renderServices();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    pairBox.append(code, meta, btn2);
+  } catch {
+    const p = document.createElement('div');
+    p.className = 'muted small';
+    p.textContent = '配對碼只在電腦上顯示（用 127.0.0.1 開啟本頁）。';
+    pairBox.append(p);
+  }
+  body.append(pairBox);
+
   const hint = document.createElement('p');
   hint.className = 'muted small service-hint';
   hint.textContent = '啟動 ComfyUI 約需 20–40 秒（載入模型另計）。停止會終止整個程序樹，正在生成的工作會中斷。';

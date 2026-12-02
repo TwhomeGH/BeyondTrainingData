@@ -746,6 +746,39 @@ async function searchDocs(query) {
  */
 const SERVICES_FILE = path.join(ROOT, 'Studio', 'Config', 'services.json');
 const COMFY_PID_FILE = path.join(STATE_DIR, 'comfyui.pid');
+const LOG_DIR = path.join(STATE_DIR, 'logs');
+const COMFY_LOG = path.join(LOG_DIR, 'comfyui.log');
+const LOG_MAX_BYTES = 5 * 1024 * 1024;
+const logRing = [];
+const LOG_RING_MAX = 400;
+
+/** 把子程序的輸出寫進日誌檔（超過 5MB 就截掉重來），並保留最後幾行給 UI。 */
+function appendLog(chunk) {
+  // ComfyUI 會輸出 ANSI 顏色碼，直接存檔在頁面上會變成 ^[[32m 這種垃圾。
+  const text = chunk.toString().replace(/\u001b\[[0-9;]*m/g, '');
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    logRing.push(line);
+    if (logRing.length > LOG_RING_MAX) logRing.shift();
+  }
+  try {
+    fssync.mkdirSync(LOG_DIR, { recursive: true });
+    const size = fssync.existsSync(COMFY_LOG) ? fssync.statSync(COMFY_LOG).size : 0;
+    if (size > LOG_MAX_BYTES) fssync.writeFileSync(COMFY_LOG, '');
+    fssync.appendFileSync(COMFY_LOG, text);
+  } catch {
+    // 日誌寫不進去不該讓服務起不來
+  }
+}
+
+function tailLog(lines = 60) {
+  try {
+    const text = fssync.readFileSync(COMFY_LOG, 'utf8');
+    return text.split(/\r?\n/).filter((l) => l.trim()).slice(-lines);
+  } catch {
+    return logRing.slice(-lines);
+  }
+}
 
 const SERVICE_DEFAULTS = {
   storypad: { port: 4321, autostart: false },
@@ -830,7 +863,9 @@ async function comfyStatus() {
 let comfyStartInFlight = false;
 
 async function startComfy() {
-  const cfg = SERVICES?.comfyui || SERVICE_DEFAULTS.comfyui;
+  // 每次啟動前重新讀設定：使用者改 console 模式不用重啟 StoryPad。
+  await loadServices();
+  const cfg = SERVICES.comfyui;
   // 同一次啟動可能要 40 秒以上；沒有這個鎖，連點兩下會開兩個 ComfyUI。
   if (comfyStartInFlight) throw new HttpError(409, 'ComfyUI 正在啟動中，請等它回答');
   comfyStartInFlight = true;
@@ -848,11 +883,22 @@ async function startComfyOnce(cfg) {
     throw new HttpError(400, 'services.json 的 comfyui.python／script 路徑不存在');
   }
 
-  const child = spawn(
-    cfg.python,
-    ['-s', cfg.script, '--port', String(cfg.port), ...(cfg.args || [])],
-    { cwd: cfg.dir || undefined, detached: true, windowsHide: true, stdio: 'ignore' },
-  );
+  const args = ['-s', cfg.script, '--port', String(cfg.port), ...(cfg.args || [])];
+
+  // 輸出三路同時走：ComfyUI 自己的日誌檔、StoryPad 的終端（若有的話）、服務頁的日誌框。
+  // 不用 cmd /c start 開新視窗：實測在非互動啟動的環境裡開不起來（pid 檔也寫不出來）。
+  const child = spawn(cfg.python, args, {
+    cwd: cfg.dir || undefined,
+    detached: true,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const tee = (chunk) => {
+    appendLog(chunk);
+    if (process.stdout.writable) process.stdout.write(chunk);
+  };
+  child.stdout.on('data', tee);
+  child.stderr.on('data', tee);
   child.unref();
   fssync.mkdirSync(STATE_DIR, { recursive: true });
   fssync.writeFileSync(COMFY_PID_FILE, `${child.pid}\n`);
@@ -865,11 +911,12 @@ async function startComfyOnce(cfg) {
       return { started: true, pid: child.pid };
     }
     if (!pidAlive(child.pid)) {
-      throw new HttpError(500, 'ComfyUI 程序已退出，請看它的輸出（可能是模型或參數錯誤）');
+      const tail = tailLog(15).join('\n');
+      throw new HttpError(500, `ComfyUI 程序已退出。最後幾行：\n${tail || '（沒有輸出）'}`);
     }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  throw new HttpError(504, `等了 ${cfg.startTimeoutSeconds} 秒仍未就緒`);
+  throw new HttpError(504, `等了 ${cfg.startTimeoutSeconds} 秒仍未就緒，請看服務日誌`);
 }
 
 async function stopComfy() {
@@ -884,7 +931,7 @@ async function stopComfy() {
 }
 
 async function servicesSnapshot() {
-  if (!SERVICES) await loadServices();
+  await loadServices();
   return {
     storypad: {
       port: ACTUAL_PORT || CONFIG.port,
@@ -1411,6 +1458,31 @@ async function handleApi(req, res, url) {
   }
   if (pathname === '/api/services/comfy/stop' && req.method === 'POST') {
     return json(res, 200, await stopComfy());
+  }
+
+  if (pathname === '/api/services/comfy/log') {
+    const lines = Math.min(400, Math.max(10, Number(url.searchParams.get('lines')) || 60));
+    return json(res, 200, { lines: tailLog(lines), console: SERVICES?.comfyui?.console || 'log' });
+  }
+
+  // 配對碼只給本機看：平板若能拿到，就等於任何一台已配對裝置都能繼續擴大權限。
+  if (pathname === '/api/pair/code') {
+    if (!isLoopback(req)) throw new HttpError(403, '配對碼只在電腦上顯示');
+    return json(res, 200, {
+      code: pairCode,
+      expiresInSeconds: Math.max(0, Math.round((pairExpiresAt - Date.now()) / 1000)),
+      devices: pairSuccesses,
+      maxDevices: PAIR_MAX_SUCCESS,
+    });
+  }
+
+  if (pathname === '/api/pair/new' && req.method === 'POST') {
+    if (!isLoopback(req)) throw new HttpError(403, '只能從電腦重新產生配對碼');
+    pairCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    pairExpiresAt = Date.now() + PAIR_TTL_MS;
+    pairAttempts = 0;
+    console.log(`[storypad] 已重新產生配對碼：${pairCode}`);
+    return json(res, 200, { code: pairCode, expiresInSeconds: Math.round(PAIR_TTL_MS / 1000) });
   }
   if (pathname === '/api/commit' && req.method === 'POST') {
     const body = await readBody(req).catch(() => ({}));
