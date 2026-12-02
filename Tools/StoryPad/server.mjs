@@ -892,6 +892,16 @@ async function listAssets() {
   const plannedSeconds = list.reduce((s, x) => s + (x.seconds || 0), 0);
   const rendered = list.filter((x) => x.status === 'rendered');
 
+  // 粗剪（或任何名稱带 cut 的目錄）裡最新的一支，當作「整片」入口。
+  let cut = null;
+  for (const g of groups) {
+    if (!/cut/i.test(g.dir)) continue;
+    for (const f of g.files) {
+      if (f.media !== 'video') continue;
+      if (!cut || f.mtime > cut.mtime) cut = { path: f.path, name: f.name, mtime: f.mtime, dir: g.dir };
+    }
+  }
+
   return {
     generatedAt: new Date().toISOString(),
     totals: {
@@ -900,6 +910,7 @@ async function listAssets() {
       renderedShots: rendered.length,
       renderedSeconds: Math.round(rendered.reduce((s, x) => s + (x.seconds || 0), 0) * 10) / 10,
     },
+    cut,
     shots: list,
     groups,
   };

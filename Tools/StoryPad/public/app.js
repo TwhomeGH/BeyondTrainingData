@@ -708,6 +708,218 @@ function thumbUrl(path, width = 320) {
   return `/thumb?path=${encodeURIComponent(path)}&w=${width}`;
 }
 
+/** 成品是獨立視圖（overlay），不是疊在編輯器上的卡片。 */
+async function openAssets() {
+  $('#view-assets').hidden = false;
+  await renderAssets();
+}
+
+function closeAssets() {
+  $('#view-assets').hidden = true;
+  $('#assets-body').textContent = '';
+}
+
+function assetSection(title, meta) {
+  const sec = document.createElement('section');
+  sec.className = 'assets-section';
+  const h = document.createElement('h2');
+  h.className = 'assets-head';
+  h.textContent = title;
+  if (meta) {
+    const m = document.createElement('span');
+    m.className = 'muted small';
+    m.textContent = meta;
+    h.append(m);
+  }
+  sec.append(h);
+  return sec;
+}
+
+function assetRow({ poster, title, sub, note, chip, onClick }) {
+  const row = document.createElement('button');
+  row.className = 'shot-row';
+  row.type = 'button';
+
+  if (poster) {
+    const img = document.createElement('img');
+    img.className = 'shot-poster';
+    img.loading = 'lazy';
+    img.alt = '';
+    img.src = thumbUrl(poster, 240);
+    row.append(img);
+  } else {
+    const ph = document.createElement('span');
+    ph.className = 'shot-poster empty';
+    ph.textContent = '—';
+    row.append(ph);
+  }
+
+  const info = document.createElement('span');
+  info.className = 'shot-info';
+  const line1 = document.createElement('span');
+  line1.className = 'shot-title';
+  line1.textContent = title;
+  info.append(line1);
+  if (sub) {
+    const line2 = document.createElement('span');
+    line2.className = 'muted small';
+    line2.textContent = sub;
+    info.append(line2);
+  }
+  if (note) {
+    const line3 = document.createElement('span');
+    line3.className = 'muted small shot-note';
+    line3.textContent = note;
+    info.append(line3);
+  }
+  row.append(info);
+
+  if (chip) {
+    const c = document.createElement('span');
+    c.className = 'chip ok';
+    c.textContent = '已渲出';
+    row.append(c);
+  }
+
+  if (onClick) row.addEventListener('click', onClick);
+  else row.disabled = true;
+  return row;
+}
+
+/** 把播放器放進同一個視圖（不是再疊一層）。 */
+function showPlayer(path, title, sub, details) {
+  const body = $('#assets-body');
+  body.textContent = '';
+  body.dataset.player = '1';
+  $('#assets-title').textContent = title;
+  $('#assets-sub').textContent = sub || '';
+
+  const wrap = document.createElement('div');
+  wrap.className = 'player-wrap';
+  const video = document.createElement('video');
+  video.className = 'player-video';
+  video.controls = true;
+  video.autoplay = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.src = mediaUrl(path);
+  wrap.append(video);
+  body.append(wrap);
+
+  // 手機上影片下方會空一大塊，把這顆鏡頭的資訊放在那裡，而不是留白。
+  if (details && details.length) {
+    const list = document.createElement('dl');
+    list.className = 'player-meta';
+    for (const [key, value] of details) {
+      if (!value) continue;
+      const dt = document.createElement('dt');
+      dt.textContent = key;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      list.append(dt, dd);
+    }
+    body.append(list);
+  }
+}
+
+async function renderAssets() {
+  const body = $('#assets-body');
+  body.textContent = '';
+  body.dataset.player = '';
+  $('#assets-title').textContent = '成品';
+  $('#assets-sub').textContent = '載入中…';
+
+  let data;
+  try {
+    data = await api('/api/assets');
+  } catch (err) {
+    $('#assets-sub').textContent = '';
+    return toast(err.message);
+  }
+  S.assets = data;
+
+  const t = data.totals;
+  $('#assets-sub').textContent = `${t.renderedShots} / ${t.plannedShots} 顆 · ${t.renderedSeconds}s / ${t.plannedSeconds}s`;
+
+  // 整片：最新的一支粗剪
+  if (data.cut) {
+    const sec = assetSection('整片');
+    sec.append(assetRow({
+      poster: data.cut.path,
+      title: data.cut.name,
+      sub: `${data.cut.dir} · ${relTime(data.cut.mtime)}`,
+      onClick: () => showPlayer(data.cut.path, data.cut.name, data.cut.dir),
+    }));
+    body.append(sec);
+  }
+
+  // 依場景分組，不要把 22 顆攤成一長排
+  const byScene = new Map();
+  for (const shot of data.shots) {
+    const key = shot.scene || '未分類';
+    if (!byScene.has(key)) byScene.set(key, []);
+    byScene.get(key).push(shot);
+  }
+
+  for (const [scene, shots] of byScene) {
+    const done = shots.filter((s) => s.status === 'rendered').length;
+    const sec = assetSection(scene, `${done}/${shots.length}`);
+    for (const shot of shots) {
+      const sub = [
+        shot.seconds ? `${shot.seconds}s` : '',
+        shot.status === 'rendered' ? '' : '計畫中',
+        shot.qa?.mean != null ? `QA ${shot.qa.mean}` : '',
+      ].filter(Boolean).join(' · ');
+      sec.append(assetRow({
+        poster: shot.video || null,
+        title: shot.id,
+        sub,
+        note: shot.status === 'rendered' ? null : shot.note,
+        chip: shot.status === 'rendered',
+        onClick: shot.video
+          ? () => showPlayer(shot.video, shot.id, shot.scene, [
+              ['長度', shot.seconds ? `${shot.seconds} 秒` : ''],
+              ['QA', shot.qa?.mean != null ? `平均 ${shot.qa.mean}／最大 ${shot.qa.max}` : ''],
+              ['目錄', shot.dir || ''],
+              ['狀態', shot.verdict || '未驗收'],
+            ])
+          : null,
+      }));
+    }
+    body.append(sec);
+  }
+
+  // 素材資料夾
+  const others = data.groups.filter((g) => !g.files.some((f) => f.media === 'video') && g.files.length);
+  if (others.length) {
+    const sec = assetSection('素材', `${others.length} 個資料夾`);
+    for (const g of others) {
+      const btn = document.createElement('button');
+      btn.className = 'asset-group';
+      btn.type = 'button';
+
+      const thumb = document.createElement('img');
+      thumb.className = 'group-thumb';
+      thumb.loading = 'lazy';
+      thumb.alt = '';
+      thumb.src = thumbUrl(g.files[0].path, 160);
+
+      const text = document.createElement('span');
+      text.className = 'group-text';
+      text.textContent = g.dir;
+
+      const count = document.createElement('span');
+      count.className = 'muted small';
+      count.textContent = `${g.fileCount}`;
+
+      btn.append(thumb, text, count);
+      btn.addEventListener('click', () => showGroup(g));
+      sec.append(btn);
+    }
+    body.append(sec);
+  }
+}
+
 /** 一個資料夾的圖片縮圖牆。 */
 function showGroup(group) {
   openSheet(group.label, (body) => {
@@ -725,10 +937,7 @@ function showGroup(group) {
       grid.append(btn);
     });
     body.append(grid);
-  }, [
-    { label: '返回清單', onClick: showAssets },
-    { label: '關閉', onClick: closeSheet },
-  ]);
+  }, [{ label: '關閉', onClick: closeSheet }]);
 }
 
 /** 單張全尺寸檢視，可左右翻。 */
@@ -750,143 +959,6 @@ function showImage(group, index) {
     { label: '下一張', onClick: () => showImage(group, (index + 1) % group.files.length) },
     { label: '返回', onClick: () => showGroup(group) },
   ]);
-}
-
-/** 單顆鏡頭的播放器；抽廃內容換成播放器，返回時回到清單。 */
-function playShot(shot) {
-  openSheet(`${shot.id} · ${shot.seconds}s`, (body) => {
-    const video = document.createElement('video');
-    video.className = 'asset-video player';
-    video.controls = true;
-    video.autoplay = true;
-    video.playsInline = true;
-    video.preload = 'auto';
-    video.src = mediaUrl(shot.video);
-    body.append(video);
-
-    const meta = document.createElement('div');
-    meta.className = 'muted small';
-    meta.textContent = [
-      shot.scene || '',
-      shot.qa?.mean != null ? `QA ${shot.qa.mean}／${shot.qa.max}` : '',
-      shot.dir || '',
-    ].filter(Boolean).join(' · ');
-    body.append(meta);
-  }, [
-    { label: '返回清單', onClick: showAssets },
-    { label: '關閉', onClick: closeSheet },
-  ]);
-}
-
-/** 成品面板：唯讀。索引由 /api/assets 從 plan.json 與 manifest.json 推導。 */
-async function showAssets() {
-  let data;
-  try {
-    data = await api('/api/assets');
-  } catch (err) {
-    return toast(err.message);
-  }
-
-  openSheet('成品', (body) => {
-    const t = data.totals;
-    const head = document.createElement('div');
-    head.className = 'asset-head';
-    head.textContent = `${t.renderedShots} / ${t.plannedShots} 顆 · ${t.renderedSeconds}s / ${t.plannedSeconds}s`;
-    body.append(head);
-
-    if (!data.shots.length) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = '還沒有鏡頭計畫（EXP-01/Shots/plan.json）或已渲出的影片。';
-      body.append(p);
-      return;
-    }
-
-    for (const shot of data.shots) {
-      const row = document.createElement('div');
-      row.className = 'asset-row';
-
-      const meta = document.createElement('div');
-      meta.className = 'asset-meta';
-      const id = document.createElement('strong');
-      id.textContent = shot.id;
-      const secs = document.createElement('span');
-      secs.className = 'muted small';
-      secs.textContent = shot.seconds ? `${shot.seconds}s` : '—';
-      const chip = document.createElement('span');
-      chip.className = shot.status === 'rendered' ? 'chip ok' : 'chip';
-      chip.textContent = shot.status === 'rendered' ? '已渲出' : '計畫中';
-      meta.append(id, secs, chip);
-      if (shot.qa?.mean != null) {
-        const qa = document.createElement('span');
-        qa.className = 'muted small';
-        qa.textContent = `QA ${shot.qa.mean}`;
-        meta.append(qa);
-      }
-      row.append(meta);
-
-      // 計畫中的鏡頭把「還缺什麼」直接寫出來，不然只看編號沒意義。
-      if (shot.status !== 'rendered' && shot.note) {
-        const note = document.createElement('div');
-        note.className = 'muted small asset-note';
-        note.textContent = shot.note;
-        row.append(note);
-      }
-
-      if (shot.video) {
-        // 兩種呈現都放進 DOM，由 CSS 決定顯示哪一個：
-        // 大螢幕用內嵌播放器，觸控裝置（hover: none）或窄螢幕用「播放」按鈕。
-        const media = document.createElement('div');
-        media.className = 'asset-media';
-
-        const video = document.createElement('video');
-        video.className = 'asset-video';
-        video.controls = true;
-        video.playsInline = true;
-        video.preload = 'metadata';
-        video.src = `${mediaUrl(shot.video)}#t=0.3`;
-
-        const play = document.createElement('button');
-        play.className = 'asset-play';
-        play.textContent = `▶ 播放 ${shot.seconds}s`;
-        play.addEventListener('click', () => playShot(shot));
-
-        media.append(video, play);
-        row.append(media);
-      }
-      body.append(row);
-    }
-
-    const others = data.groups.filter((g) => !g.files.some((f) => f.media === 'video') && g.files.length);
-    if (others.length) {
-      const h = document.createElement('h3');
-      h.className = 'section-title';
-      h.textContent = '素材（' + others.length + ' 個資料夾）';
-      body.append(h);
-      for (const g of others) {
-        const btn = document.createElement('button');
-        btn.className = 'asset-group';
-
-        const thumb = document.createElement('img');
-        thumb.className = 'group-thumb';
-        thumb.loading = 'lazy';
-        thumb.alt = '';
-        thumb.src = `/thumb?path=${encodeURIComponent(g.files[0].path)}&w=160`;
-
-        const text = document.createElement('span');
-        text.className = 'group-text';
-        text.textContent = g.dir;
-
-        const count = document.createElement('span');
-        count.className = 'muted small';
-        count.textContent = `${g.fileCount}`;
-
-        btn.append(thumb, text, count);
-        btn.addEventListener('click', () => showGroup(g));
-        body.append(btn);
-      }
-    }
-  }, [{ label: '關閉', onClick: closeSheet }]);
 }
 
 // ------------------------------------------------------------------ 版本
@@ -1265,7 +1337,12 @@ async function leaveEditor() {
 $('#btn-back').addEventListener('click', leaveEditor);
 $('#btn-preview-close').addEventListener('click', closePreview);
 $('#btn-new').addEventListener('click', showNew);
-$('#btn-assets').addEventListener('click', showAssets);
+$('#btn-assets').addEventListener('click', openAssets);
+$('#btn-assets-back').addEventListener('click', () => {
+  // 播放中按返回 → 回鏡頭清單；清單按返回 → 關掉成品視圖
+  if ($('#assets-body').dataset.player === '1') renderAssets();
+  else closeAssets();
+});
 $('#btn-menu').addEventListener('click', showMenu);
 $('#btn-versions').addEventListener('click', showVersions);
 $('#btn-preview').addEventListener('click', () => {
