@@ -1692,7 +1692,16 @@ async function handleApi(req, res, url) {
     if (!isLoopback(req)) throw new HttpError(403, '只能在電腦上操作');
     DEV.legacyDisabled = true;
     saveDeviceState();
+    console.log('[storypad] 已停用舊版共用憑證（舊裝置下次請求會被要求重新配對）');
     return json(res, 200, { disabled: true });
+  }
+
+  // 逃生門：停錯了要能開回來，不必手改檔案。
+  if (pathname === '/api/devices/enable-legacy' && req.method === 'POST') {
+    if (!isLoopback(req)) throw new HttpError(403, '只能在電腦上操作');
+    DEV.legacyDisabled = false;
+    saveDeviceState();
+    return json(res, 200, { disabled: false });
   }
 
   if (pathname === '/api/services/comfy/start' && req.method === 'POST') {

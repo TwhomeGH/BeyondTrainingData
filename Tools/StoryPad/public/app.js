@@ -995,12 +995,33 @@ async function renderDeviceList(isLocal) {
       const b = document.createElement('button');
       b.textContent = '停用';
       b.addEventListener('click', async () => {
-        if (!confirm('停用後，所有還在用舊 token 的裝置都要重新配對。確定？')) return;
+        if (!confirm('停用後，還在用舊 token 的裝置會立刻被要求重新配對。\n\n建議：先在平板上用新的配對碼加入，成功後再按停用。\n\n確定停用？')) return;
         try { await api('/api/devices/disable-legacy', { method: 'POST' }); toast('已停用舊憑證'); } catch (e) { toast(e.message); }
         await refreshServices();
       });
       row.append(b);
     }
+    box.append(row);
+  } else if (isLocal) {
+    // 停用後要能開回來，否則停錯就沒救。
+    const row = document.createElement('div');
+    row.className = 'device-row';
+    const info = document.createElement('div');
+    info.className = 'device-info';
+    const name = document.createElement('span');
+    name.className = 'device-name';
+    name.textContent = '舊版共用憑證（已停用）';
+    const sub = document.createElement('span');
+    sub.className = 'muted small';
+    sub.textContent = '舊裝置必須用配對碼重新加入。';
+    info.append(name, sub);
+    const b = document.createElement('button');
+    b.textContent = '重新啟用';
+    b.addEventListener('click', async () => {
+      try { await api('/api/devices/enable-legacy', { method: 'POST' }); toast('已重新啟用舊憑證'); } catch (e) { toast(e.message); }
+      await refreshServices();
+    });
+    row.append(info, b);
     box.append(row);
   }
 
