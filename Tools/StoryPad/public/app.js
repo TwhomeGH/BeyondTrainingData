@@ -789,6 +789,13 @@ function buildServicesDom() {
   servicesUi.pairFallback = fallback;
   body.append(pairBox);
 
+  const devHead = document.createElement('h3');
+  devHead.className = 'section-title';
+  devHead.textContent = '已配對裝置';
+  const devList = document.createElement('div');
+  servicesUi.devices = devList;
+  body.append(devHead, devList);
+
   const hint = document.createElement('p');
   hint.className = 'muted small service-hint';
   hint.textContent = '啟動 ComfyUI 約需 20–40 秒（載入模型另計）。停止會終止整個程序樹，正在生成的工作會中斷。';
@@ -885,8 +892,10 @@ async function refreshServices() {
   } catch {}
 
   // 配對碼：只在電腦（127.0.0.1）顯示。
+  let isLocal = false;
   try {
     const info = await api('/api/pair/code');
+    isLocal = true;
     servicesUi.pairCode.hidden = false;
     servicesUi.pairMeta.hidden = false;
     servicesUi.pairBtn.hidden = false;
@@ -894,13 +903,134 @@ async function refreshServices() {
     setText(servicesUi.pairCode, info.code);
     setText(
       servicesUi.pairMeta,
-      `剩 ${Math.max(0, Math.floor(info.expiresInSeconds / 60))} 分 ${info.expiresInSeconds % 60} 秒 · 已配對 ${info.devices}/${info.maxDevices} 台`,
+      `剩 ${Math.max(0, Math.floor(info.expiresInSeconds / 60))} 分 ${info.expiresInSeconds % 60} 秒 · 已配對 ${info.devices}/${info.maxDevices} 台${info.legacy ? ' · 另有 1 個舊憑證' : ''}`,
     );
   } catch {
     servicesUi.pairCode.hidden = true;
     servicesUi.pairMeta.hidden = true;
     servicesUi.pairBtn.hidden = true;
     servicesUi.pairFallback.hidden = false;
+  }
+
+  await renderDeviceList(isLocal);
+}
+
+/** 裝置清單＋待核准請求。核准／撤銷只給本機按。 */
+async function renderDeviceList(isLocal) {
+  let data;
+  try {
+    data = await api('/api/devices');
+  } catch {
+    return;
+  }
+
+  const box = servicesUi.devices;
+  box.textContent = '';
+
+  if (!data.devices.length && !data.pending.length && !data.legacySharedToken) {
+    const p = document.createElement('div');
+    p.className = 'muted small';
+    p.textContent = '還沒有任何裝置配對。';
+    box.append(p);
+    return;
+  }
+
+  for (const p of data.pending) {
+    const row = document.createElement('div');
+    row.className = 'device-row pending';
+    const info = document.createElement('div');
+    info.className = 'device-info';
+    const name = document.createElement('span');
+    name.className = 'device-name';
+    name.textContent = `${p.label} 要求配對`;
+    const sub = document.createElement('span');
+    sub.className = 'muted small';
+    sub.textContent = `${p.ip} · ${relTime(Date.parse(p.requestedAt))}`;
+    info.append(name, sub);
+    row.append(info);
+
+    if (isLocal) {
+      const acts = document.createElement('div');
+      acts.className = 'device-actions';
+      const mk = (label, onClick, primary) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        if (primary) b.className = 'primary';
+        b.addEventListener('click', onClick);
+        return b;
+      };
+      acts.append(
+        mk('允許', async () => {
+          try { await api('/api/devices/approve', { method: 'POST', body: { id: p.id } }); toast('已允許這台裝置'); } catch (e) { toast(e.message); }
+          await refreshServices();
+        }, true),
+        mk('允許 24 小時', async () => {
+          try { await api('/api/devices/approve', { method: 'POST', body: { id: p.id, mode: 'temp' } }); toast('已允許 24 小時'); } catch (e) { toast(e.message); }
+          await refreshServices();
+        }),
+        mk('拒絕', async () => {
+          try { await api('/api/devices/reject', { method: 'POST', body: { id: p.id } }); toast('已拒絕'); } catch (e) { toast(e.message); }
+          await refreshServices();
+        }),
+      );
+      row.append(acts);
+    }
+    box.append(row);
+  }
+
+  if (data.legacySharedToken) {
+    const row = document.createElement('div');
+    row.className = 'device-row';
+    const info = document.createElement('div');
+    info.className = 'device-info';
+    const name = document.createElement('span');
+    name.className = 'device-name';
+    name.textContent = '舊版共用憑證';
+    const sub = document.createElement('span');
+    sub.className = 'muted small';
+    sub.textContent = '改版前發出的 token，仍可用但無法單獨撤銷。建議重新配對後停用它。';
+    info.append(name, sub);
+    row.append(info);
+    if (isLocal) {
+      const b = document.createElement('button');
+      b.textContent = '停用';
+      b.addEventListener('click', async () => {
+        if (!confirm('停用後，所有還在用舊 token 的裝置都要重新配對。確定？')) return;
+        try { await api('/api/devices/disable-legacy', { method: 'POST' }); toast('已停用舊憑證'); } catch (e) { toast(e.message); }
+        await refreshServices();
+      });
+      row.append(b);
+    }
+    box.append(row);
+  }
+
+  for (const d of data.devices) {    const row = document.createElement('div');
+    row.className = 'device-row';
+    const info = document.createElement('div');
+    info.className = 'device-info';
+    const name = document.createElement('span');
+    name.className = 'device-name';
+    name.textContent = d.label + (d.temporary ? '（臨時）' : '');
+    const sub = document.createElement('span');
+    sub.className = 'muted small';
+    const last = d.lastSeen ? relTime(Date.parse(d.lastSeen)) : '未使用';
+    sub.textContent = d.temporary
+      ? `最後使用 ${last} · 到期 ${new Date(d.expiresAt).toLocaleString('zh-TW', { hour12: false })}`
+      : `最後使用 ${last}`;
+    info.append(name, sub);
+    row.append(info);
+
+    if (isLocal) {
+      const b = document.createElement('button');
+      b.textContent = '撤銷';
+      b.addEventListener('click', async () => {
+        if (!confirm(`確定撤銷「${d.label}」？這台裝置會立刻失去存取權。`)) return;
+        try { await api('/api/devices/revoke', { method: 'POST', body: { id: d.id } }); toast('已撤銷'); } catch (e) { toast(e.message); }
+        await refreshServices();
+      });
+      row.append(b);
+    }
+    box.append(row);
   }
 }
 
@@ -1757,6 +1887,15 @@ $('#btn-pair').addEventListener('click', async () => {
       body: JSON.stringify({ code }),
     });
     const data = await res.json().catch(() => ({}));
+
+    // 202 = 已達裝置上限，等電腦端核准
+    if (res.status === 202 && data.pending) {
+      $('#pair-error').hidden = false;
+      $('#pair-error').textContent = `已達 ${data.maxDevices} 台上限，已送出請求——請在電腦的 StoryPad 服務頁核准這台裝置。`;
+      await waitForApproval(data.requestId);
+      return;
+    }
+
     if (!res.ok) throw new Error(data.error || '配對失敗');
     S.token = data.token;
     localStorage.setItem('sp_token', data.token);
@@ -1768,6 +1907,35 @@ $('#btn-pair').addEventListener('click', async () => {
     $('#pair-error').textContent = err.message;
   }
 });
+
+/** 等待電腦端核准：每 2 秒問一次，最多 3 分鐘。 */
+async function waitForApproval(requestId) {
+  const deadline = Date.now() + 3 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => { setTimeout(r, 2000); });
+    try {
+      const res = await fetch('/api/pair/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.status === 'approved' && data.token) {
+        S.token = data.token;
+        localStorage.setItem('sp_token', data.token);
+        $('#pair').hidden = true;
+        history.replaceState(null, '', location.pathname);
+        await boot();
+        return;
+      }
+      if (data.status === 'rejected' || data.status === 'unknown') {
+        $('#pair-error').textContent = '這台裝置沒有被允許，請重新取得配對碼。';
+        return;
+      }
+    } catch {}
+  }
+  $('#pair-error').textContent = '等待核准逾時，請重新輸入配對碼。';
+}
 $('#pair-code').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') $('#btn-pair').click();
 });

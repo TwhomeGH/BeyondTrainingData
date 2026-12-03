@@ -105,6 +105,26 @@ StoryPad 的開機自啟是 P2，尚未實作。
 
 ---
 
+## 已配對裝置（每台一把 token）
+
+配對時每台裝置拿到**自己的 token**，而不是共用一把。
+
+| 能力 | 說明 |
+| --- | --- |
+| 撤銷單台 | 服務頁的「撤銷」，那台立刻 401，其他人的連線不受影響 |
+| 臨時授權 | 超過上限時可核「允許 24 小時」，到期自動失效 |
+| 精確計數 | 重啟不會歸零（存在 `.state/devices.json`） |
+
+超過 8 台時，配對不會直接失敗：平板會顯示「已送出請求」，電腦的服務頁出現核准列
+（**允許／允許 24 小時／拒絕**）。核准只能在 `127.0.0.1` 按——否則拿到配對碼的人自己按就沒意義。
+
+> 舊版共用 token 仍以「舊憑證」列在裝置清單，可以按「停用」關掉（之後舊裝置需重新配對）。
+
+### 看得見的代價
+
+撤銷是立即且不可逆的：那台平板要重新輸入配對碼。這是刻意的取捨——
+不能撤銷的上限等於沒有上限。
+
 ## 素材判定（採用／備選／淘汰）
 
 素材**不搬動**，而是就地標記：每個素材資料夾可以有一份 `status.json`，記錄哪一張是採用、備選或淘汰。
@@ -262,7 +282,9 @@ Tools/StoryPad/
 | `GET /api/services` | StoryPad／ComfyUI 狀態與設定檔路徑 |
 | `GET /api/services/comfy/log` | ComfyUI 日誌尾巴（預設 60 行） |
 | `GET /api/pair/code` | 目前配對碼（僅限本機呼叫） |
-| `POST /api/pair/new` | 重新產生配對碼（僅限本機呼叫） |
+| `GET /api/devices` | 裝置清單與待核准請求（核准欄位只在電腦端有效） |
+| `POST /api/devices/approve` \| `.../reject` \| `.../revoke` | 核可／拒絕／撤銷（僅限本機） |
+| `POST /api/pair/status` | 待核准裝置領取結果（核准後取得自己的 token） |
 | `POST /api/services/comfy/start` | 啟動 ComfyUI（等就緒才回傳，重複呼叫回 409） |
 | `POST /api/services/comfy/stop` | 停止 ComfyUI（taskkill /T，含子程序） |
 | `GET /api/tree` | Markdown 目錄樹（原功能） |

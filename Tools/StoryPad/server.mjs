@@ -1237,51 +1237,100 @@ const TOKEN = loadToken();
 let pairCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 let pairExpiresAt = Date.now() + 10 * 60_000;
 let pairAttempts = 0;
-let pairSuccesses = 0;
 
 /**
- * 已配對裝置要進 `.state/devices.json`：記憶體計數在重啟後就歸零，
- * 畫面上會顯示「已配對 0 台」──但平板明明還在用。而且 8 台上限
- * 也會因為重啟而被繞過。
+ * 每台裝置一把自己的 token。
+ * 共用 token 的問題是「不能撤銷」：想踢掉一台平板，只能換掉全部人的憑證；
+ * 沒辦法分辨誰是誰，也就無法做臨時授權與裝置上限。
+ *
+ * 舊的共用 TOKEN 保留為過渡憑證（PAC），日後移除。
  */
 const DEVICES_FILE = path.join(STATE_DIR, 'devices.json');
+const PAIR_MAX_ATTEMPTS = 5;
+const PAIR_MAX_DEVICES = 8;
+const TEMP_TTL_MS = 24 * 60 * 60 * 1000;
+const PENDING_TTL_MS = 10 * 60 * 1000;
+const PAIR_CODE_TTL_MS = 10 * 60 * 1000;
 
-function readDevices() {
+let DEV = { devices: {}, pending: {} };
+
+const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+const newToken = () => crypto.randomBytes(32).toString('hex');
+
+function loadDeviceState() {
   try {
     const raw = JSON.parse(fssync.readFileSync(DEVICES_FILE, 'utf8'));
-    return raw && typeof raw.devices === 'object' && raw.devices ? raw.devices : {};
+    DEV = {
+      devices: raw?.devices && typeof raw.devices === 'object' ? raw.devices : {},
+      pending: raw?.pending && typeof raw.pending === 'object' ? raw.pending : {},
+      legacyDisabled: Boolean(raw?.legacyDisabled),
+    };
   } catch {
-    return {};
+    DEV = { devices: {}, pending: {}, legacyDisabled: false };
+  }
+  const now = Date.now();
+  for (const [id, d] of Object.entries(DEV.devices)) {
+    if (d.expiresAt && Date.parse(d.expiresAt) <= now) delete DEV.devices[id];
+  }
+  for (const [id, p] of Object.entries(DEV.pending)) {
+    if (now - Date.parse(p.requestedAt) > PENDING_TTL_MS) delete DEV.pending[id];
   }
 }
 
-function writeDevices(devices) {
+function saveDeviceState() {
   try {
     fssync.mkdirSync(STATE_DIR, { recursive: true });
-    fssync.writeFileSync(DEVICES_FILE, `${JSON.stringify({ devices }, null, 2)}\n`, 'utf8');
+    fssync.writeFileSync(DEVICES_FILE, `${JSON.stringify(DEV, null, 2)}\n`, 'utf8');
   } catch {}
 }
 
-const deviceIdOf = (req) => {
-  const cookies = parseCookies(req);
-  if (cookies.sp_dev && /^[0-9a-f]{16}$/.test(cookies.sp_dev)) return cookies.sp_dev;
-  return null;
-};
-
-/** 記下這台裝置（第一次見到就新增），並更新最後使用時間。 */
-function registerDevice(req, id) {
-  const devices = readDevices();
-  const key = id || crypto.randomBytes(8).toString('hex');
-  const ua = String(req.headers['user-agent'] || '').slice(0, 160);
-  const now = new Date().toISOString();
-  devices[key] = { ua, pairedAt: devices[key]?.pairedAt || now, lastSeen: now };
-  writeDevices(devices);
-  return key;
+function deviceLabel(ua) {
+  const s = String(ua || '');
+  if (/iPad/i.test(s)) return 'iPad';
+  if (/iPhone/i.test(s)) return 'iPhone';
+  if (/Android/i.test(s)) return 'Android 裝置';
+  if (/Macintosh|Mac OS X/i.test(s)) return 'Mac';
+  if (/Windows/i.test(s)) return 'Windows 電腦';
+  return '未識別裝置';
 }
 
-const PAIR_MAX_ATTEMPTS = 5;
-const PAIR_MAX_SUCCESS = 8;
-const PAIR_TTL_MS = 10 * 60_000;
+function createDevice(ua, { temp = false } = {}) {
+  const id = crypto.randomBytes(8).toString('hex');
+  const token = newToken();
+  const now = new Date().toISOString();
+  DEV.devices[id] = {
+    tokenHash: hashToken(token),
+    ua: String(ua || '').slice(0, 160),
+    label: deviceLabel(ua),
+    pairedAt: now,
+    lastSeen: now,
+    expiresAt: temp ? new Date(Date.now() + TEMP_TTL_MS).toISOString() : null,
+  };
+  saveDeviceState();
+  return { id, token };
+}
+
+function findDeviceByToken(token) {
+  if (!token) return null;
+  const h = hashToken(token);
+  for (const [id, d] of Object.entries(DEV.devices)) {
+    if (d.tokenHash === h) return [id, d];
+  }
+  return null;
+}
+
+/** 最後使用時間：一小時寫一次檔就夠，不必每個請求都寫。 */
+function touchDevice(id) {
+  const d = DEV.devices[id];
+  if (!d) return;
+  const now = Date.now();
+  if (now - Date.parse(d.lastSeen || 0) < 60 * 60 * 1000) return;
+  d.lastSeen = new Date(now).toISOString();
+  saveDeviceState();
+}
+
+const activeDeviceCount = () => Object.keys(DEV.devices).length;
+
 
 function parseCookies(req) {
   const out = {};
@@ -1306,11 +1355,30 @@ function isLoopback(req) {
 }
 
 function isAuthed(req, url) {
-  // 同一台電腦不需要配對：反正本機程序本來就讀得到 token 檔。
+  // 同一台電腦不需要配對：反正本機程序本來就讀得到裝置檔。
   if (CONFIG.trustLocal && isLoopback(req)) return true;
   const t = authToken(req, url);
-  if (!t || t.length !== TOKEN.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(TOKEN));
+  if (!t) return false;
+
+  const hit = findDeviceByToken(t);
+  if (hit) {
+    const [id, device] = hit;
+    if (device.expiresAt && Date.parse(device.expiresAt) <= Date.now()) {
+      delete DEV.devices[id];
+      saveDeviceState();
+      return false;
+    }
+    touchDevice(id);
+    return true;
+  }
+
+  // 過渡期：改版前發出去的共用 token 仍可卸，但不能撤銷單一裝置。
+  if (!DEV.legacyDisabled && t.length === TOKEN.length) {
+    try {
+      if (crypto.timingSafeEqual(Buffer.from(t), Buffer.from(TOKEN))) return true;
+    } catch {}
+  }
+  return false;
 }
 
 /**
@@ -1506,37 +1574,62 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/pair') {
     if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
-    if (pairAttempts >= PAIR_MAX_ATTEMPTS) throw new HttpError(429, '嘗試次數過多，請重新啟動伺服器');
+    if (pairAttempts >= PAIR_MAX_ATTEMPTS) throw new HttpError(429, '嘗試次數過多，請重新產生配對碼');
     if (!pairCode || Date.now() > pairExpiresAt) {
-      throw new HttpError(401, '配對碼已過期，請重新啟動伺服器');
+      throw new HttpError(401, '配對碼已過期，請在電腦上重新產生');
     }
     const body = await readBody(req);
     if (String(body.code || '') !== pairCode) {
       pairAttempts++; // 只有失敗才累計，成功配對不會把額度用完
       throw new HttpError(401, '配對碼錯誤');
     }
-    // 上限以「已登記的裝置」為準，不是本次程序的配對次數。
-    const devices = readDevices();
-    const known = deviceIdOf(req);
-    if (!known && Object.keys(devices).length >= PAIR_MAX_SUCCESS) {
-      throw new HttpError(429, '已達裝置數上限，請先刪掉 .state/devices.json 再重新配對');
+
+    const ua = String(req.headers['user-agent'] || '').slice(0, 160);
+    // 達上限：不直接拒絕，改成「待電腦核准」。核准一定要在電腦上按，
+    // 否則拿到配對碼的人自己按允許就沒意義了。
+    if (activeDeviceCount() >= PAIR_MAX_DEVICES) {
+      const requestId = crypto.randomBytes(6).toString('hex');
+      DEV.pending[requestId] = {
+        ua,
+        label: deviceLabel(ua),
+        ip: String(req.socket.remoteAddress || ''),
+        requestedAt: new Date().toISOString(),
+        status: 'waiting',
+        token: null,
+        deviceId: null,
+      };
+      saveDeviceState();
+      return json(res, 202, { pending: true, requestId, devices: activeDeviceCount(), maxDevices: PAIR_MAX_DEVICES });
     }
-    const deviceId = registerDevice(req, known);
-    pairSuccesses = Object.keys(readDevices()).length;
+
+    const { id, token } = createDevice(ua);
     res.setHeader('Set-Cookie', [
-      `sp_token=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
-      `sp_dev=${deviceId}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+      `sp_token=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+      `sp_dev=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
     ]);
-    return json(res, 200, { token: TOKEN, devices: pairSuccesses });
+    return json(res, 200, { token, deviceId: id, devices: activeDeviceCount() });
+  }
+
+  // 待核准裝置靠這個端點領取結果（此時它還沒 token，所以不要求驗證）。
+  if (pathname === '/api/pair/status' && req.method === 'POST') {
+    const body = await readBody(req);
+    const entry = DEV.pending[body.requestId];
+    if (!entry) return json(res, 404, { status: 'unknown' });
+    if (entry.status === 'rejected') {
+      delete DEV.pending[body.requestId];
+      saveDeviceState();
+      return json(res, 200, { status: 'rejected' });
+    }
+    if (entry.status === 'approved' && entry.token) {
+      const { token, deviceId } = entry;
+      delete DEV.pending[body.requestId];
+      saveDeviceState();
+      return json(res, 200, { status: 'approved', token, deviceId });
+    }
+    return json(res, 200, { status: 'waiting' });
   }
 
   if (!isAuthed(req, url)) throw new HttpError(401, '需要配對');
-
-  // 改版前配對的裝置手上只有 token；第一次進來時補發裝置 id，否則畫面會永遠顯示 0 台。
-  if (!isLoopback(req) && !deviceIdOf(req)) {
-    const id = registerDevice(req, null);
-    res.setHeader('Set-Cookie', `sp_dev=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`);
-  }
 
   // 寫入類操作先處理，避免與同路徑的 GET 分支互相擋住。
   if (pathname === '/api/file' && req.method === 'PUT') {
@@ -1562,6 +1655,46 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     return json(res, 200, await setVerdict(body.path, body.verdict, body.note));
   }
+  if (pathname === '/api/devices/reject' && req.method === 'POST') {
+    if (!isLoopback(req)) throw new HttpError(403, '只能在電腦上核准');
+    const body = await readBody(req);
+    const entry = DEV.pending[body.id];
+    if (!entry) throw new HttpError(404, '找不到這筆請求');
+    entry.status = 'rejected';
+    saveDeviceState();
+    return json(res, 200, { rejected: true });
+  }
+
+  if (pathname === '/api/devices/approve' && req.method === 'POST') {
+    if (!isLoopback(req)) throw new HttpError(403, '只能在電腦上核准');
+    const body = await readBody(req);
+    const entry = DEV.pending[body.id];
+    if (!entry) throw new HttpError(404, '找不到這筆請求');
+    const temp = body.mode === 'temp';
+    const { id, token } = createDevice(entry.ua, { temp });
+    entry.status = 'approved';
+    entry.token = token;
+    entry.deviceId = id;
+    saveDeviceState();
+    return json(res, 200, { approved: true, deviceId: id, temporary: temp });
+  }
+
+  if (pathname === '/api/devices/revoke' && req.method === 'POST') {
+    if (!isLoopback(req)) throw new HttpError(403, '只能在電腦上撤銷裝置');
+    const body = await readBody(req);
+    if (!DEV.devices[body.id]) throw new HttpError(404, '找不到這台裝置');
+    delete DEV.devices[body.id];
+    saveDeviceState();
+    return json(res, 200, { revoked: true });
+  }
+
+  if (pathname === '/api/devices/disable-legacy' && req.method === 'POST') {
+    if (!isLoopback(req)) throw new HttpError(403, '只能在電腦上操作');
+    DEV.legacyDisabled = true;
+    saveDeviceState();
+    return json(res, 200, { disabled: true });
+  }
+
   if (pathname === '/api/services/comfy/start' && req.method === 'POST') {
     return json(res, 200, await startComfy());
   }
@@ -1580,18 +1713,19 @@ async function handleApi(req, res, url) {
     return json(res, 200, {
       code: pairCode,
       expiresInSeconds: Math.max(0, Math.round((pairExpiresAt - Date.now()) / 1000)),
-      devices: Object.keys(readDevices()).length,
-      maxDevices: PAIR_MAX_SUCCESS,
+      devices: activeDeviceCount(),
+      maxDevices: PAIR_MAX_DEVICES,
+      legacy: !DEV.legacyDisabled,
     });
   }
 
   if (pathname === '/api/pair/new' && req.method === 'POST') {
     if (!isLoopback(req)) throw new HttpError(403, '只能從電腦重新產生配對碼');
     pairCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-    pairExpiresAt = Date.now() + PAIR_TTL_MS;
+    pairExpiresAt = Date.now() + PAIR_CODE_TTL_MS;
     pairAttempts = 0;
     console.log(`[storypad] 已重新產生配對碼：${pairCode}`);
-    return json(res, 200, { code: pairCode, expiresInSeconds: Math.round(PAIR_TTL_MS / 1000) });
+    return json(res, 200, { code: pairCode, expiresInSeconds: Math.round(PAIR_CODE_TTL_MS / 1000) });
   }
   if (pathname === '/api/commit' && req.method === 'POST') {
     const body = await readBody(req).catch(() => ({}));
@@ -1626,6 +1760,24 @@ async function handleApi(req, res, url) {
 
     case '/api/services':
       return json(res, 200, await servicesSnapshot());
+
+    case '/api/devices':
+      return json(res, 200, {
+        devices: Object.entries(DEV.devices).map(([id, d]) => ({
+          id,
+          label: d.label || deviceLabel(d.ua),
+          ua: d.ua,
+          pairedAt: d.pairedAt,
+          lastSeen: d.lastSeen,
+          expiresAt: d.expiresAt || null,
+          temporary: Boolean(d.expiresAt),
+        })),
+        pending: Object.entries(DEV.pending)
+          .filter(([, p]) => p.status === 'waiting')
+          .map(([id, p]) => ({ id, label: p.label || deviceLabel(p.ua), ua: p.ua, ip: p.ip, requestedAt: p.requestedAt })),
+        maxDevices: PAIR_MAX_DEVICES,
+        legacySharedToken: !DEV.legacyDisabled,
+      });
 
     case '/api/file': {
       if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
@@ -1907,6 +2059,7 @@ function openBrowser(url) {
 
 async function start() {
   await loadServices();
+  loadDeviceState();
   await initGit();
   const resumed = await loadPending();
   console.log(`[storypad] root: ${ROOT}`);
@@ -1953,7 +2106,7 @@ async function start() {
   console.log(`  電腦   ${local}  （免配對）`);
   for (const u of urls) console.log(`  平板   ${u}`);
   console.log('');
-  console.log(`  平板配對碼：${pairCode}（${Math.round(PAIR_TTL_MS / 60000)} 分鐘內有效，可給多台裝置）`);
+  console.log(`  平板配對碼：${pairCode}（${Math.round(PAIR_CODE_TTL_MS / 60000)} 分鐘內有效，可給多台裝置）`);
   console.log('  （平板開啟上面的網址，輸入配對碼；PC 直接開「電腦」那一行即可）');
   console.log(`  自動 commit：${gitState.enabled ? `閒置 ${CONFIG.idleMinutes} 分／上限 ${CONFIG.maxAgeMinutes} 分` : '停用'}`);
   if (!inFirewallRange) {

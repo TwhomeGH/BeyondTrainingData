@@ -1003,3 +1003,38 @@ button.wide { width: 100%; }
   letter-spacing: 0.22em;
   font-weight: 600;
 }
+
+/* 裝置清單：待核准的排前面，用底色區分。 */
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.device-row.pending {
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.device-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.device-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.device-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
