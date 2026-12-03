@@ -1,0 +1,24 @@
+{
+  "type": "clip.kenburns",
+  "input": {
+    "image": "EXP-01\\Assets\\Scenes\\Candidates\\SCENE-03-clean-v1.png",
+    "frames": 120,
+    "fps": 24.0,
+    "duration": 5.0,
+    "zoom": 1.06
+  },
+  "output": {
+    "file": "EXP-01\\Outputs\\Video\\Continuity-S01-S04-v1\\S01-empty.mp4",
+    "bytes": 1248308,
+    "sha256": "59a1c268c8c1b051e293fffe1b7f57e1c9bc40a96363212e8690fd8ab86d4319"
+  },
+  "probe": {
+    "width": 1280,
+    "height": 720,
+    "frames": 120,
+    "avg_frame_rate": "24/1",
+    "duration": 5.0
+  },
+  "verdict": "通過",
+  "errors": []
+}

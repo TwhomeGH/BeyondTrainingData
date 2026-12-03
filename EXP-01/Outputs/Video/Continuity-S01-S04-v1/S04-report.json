@@ -1,0 +1,24 @@
+{
+  "type": "clip.kenburns",
+  "input": {
+    "image": "EXP-01\\Assets\\Scenes\\Candidates\\S04-door-v1.png",
+    "frames": 72,
+    "fps": 24.0,
+    "duration": 3.0,
+    "zoom": 1.04
+  },
+  "output": {
+    "file": "EXP-01\\Outputs\\Video\\Continuity-S01-S04-v1\\S04-door.mp4",
+    "bytes": 409430,
+    "sha256": "ae2ee57b46c3bcc493932a51b468e2364421f23a9e6798d73dfc8037ec888bc4"
+  },
+  "probe": {
+    "width": 1280,
+    "height": 720,
+    "frames": 72,
+    "avg_frame_rate": "24/1",
+    "duration": 3.0
+  },
+  "verdict": "通過",
+  "errors": []
+}
