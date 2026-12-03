@@ -753,10 +753,40 @@ const logRing = [];
 const LOG_RING_MAX = 400;
 
 /** 把子程序的輸出寫進日誌檔（超過 5MB 就截掉重來），並保留最後幾行給 UI。 */
+const utf8Strict = new TextDecoder('utf-8', { fatal: true });
+const big5 = new TextDecoder('big5');
+let logCarry = Buffer.alloc(0);
+
+/**
+ * 逐行解碼：ComfyUI 在 Windows 中文系統會印 CP950（Big5），不是 UTF-8。
+ * 先試嚴格 UTF-8，失敗再用 Big5；以整行為單位才不會把多位元字元切壞。
+ */
+function decodeLine(buf) {
+  const clean = buf[buf.length - 1] === 0x0d ? buf.subarray(0, buf.length - 1) : buf;
+  try {
+    return utf8Strict.decode(clean);
+  } catch {
+    return big5.decode(clean);
+  }
+}
+
 function appendLog(chunk) {
-  // ComfyUI 會輸出 ANSI 顏色碼，直接存檔在頁面上會變成 ^[[32m 這種垃圾。
-  const text = chunk.toString().replace(/\u001b\[[0-9;]*m/g, '');
-  for (const line of text.split(/\r?\n/)) {
+  logCarry = Buffer.concat([logCarry, chunk]);
+  const lines = [];
+  let idx;
+  while ((idx = logCarry.indexOf(0x0a)) >= 0) {
+    lines.push(decodeLine(logCarry.subarray(0, idx)));
+    logCarry = logCarry.subarray(idx + 1);
+  }
+  // 一直沒有換行（極長的一行）就不要無限累積
+  if (!lines.length && logCarry.length > 64 * 1024) {
+    lines.push(decodeLine(logCarry));
+    logCarry = Buffer.alloc(0);
+  }
+  if (!lines.length) return;
+
+  const text = `${lines.join('\n').replace(/\u001b\[[0-9;]*m/g, '')}\n`;
+  for (const line of lines) {
     if (!line.trim()) continue;
     logRing.push(line);
     if (logRing.length > LOG_RING_MAX) logRing.shift();
@@ -769,6 +799,7 @@ function appendLog(chunk) {
   } catch {
     // 日誌寫不進去不該讓服務起不來
   }
+  return text;
 }
 
 function tailLog(lines = 60) {
@@ -907,8 +938,8 @@ async function startComfyOnce(cfg) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const tee = (chunk) => {
-    appendLog(chunk);
-    if (process.stdout.writable) process.stdout.write(chunk);
+    const text = appendLog(chunk);
+    if (text && process.stdout.writable) process.stdout.write(text);
   };
   child.stdout.on('data', tee);
   child.stderr.on('data', tee);
@@ -1207,6 +1238,47 @@ let pairCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 let pairExpiresAt = Date.now() + 10 * 60_000;
 let pairAttempts = 0;
 let pairSuccesses = 0;
+
+/**
+ * 已配對裝置要進 `.state/devices.json`：記憶體計數在重啟後就歸零，
+ * 畫面上會顯示「已配對 0 台」──但平板明明還在用。而且 8 台上限
+ * 也會因為重啟而被繞過。
+ */
+const DEVICES_FILE = path.join(STATE_DIR, 'devices.json');
+
+function readDevices() {
+  try {
+    const raw = JSON.parse(fssync.readFileSync(DEVICES_FILE, 'utf8'));
+    return raw && typeof raw.devices === 'object' && raw.devices ? raw.devices : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDevices(devices) {
+  try {
+    fssync.mkdirSync(STATE_DIR, { recursive: true });
+    fssync.writeFileSync(DEVICES_FILE, `${JSON.stringify({ devices }, null, 2)}\n`, 'utf8');
+  } catch {}
+}
+
+const deviceIdOf = (req) => {
+  const cookies = parseCookies(req);
+  if (cookies.sp_dev && /^[0-9a-f]{16}$/.test(cookies.sp_dev)) return cookies.sp_dev;
+  return null;
+};
+
+/** 記下這台裝置（第一次見到就新增），並更新最後使用時間。 */
+function registerDevice(req, id) {
+  const devices = readDevices();
+  const key = id || crypto.randomBytes(8).toString('hex');
+  const ua = String(req.headers['user-agent'] || '').slice(0, 160);
+  const now = new Date().toISOString();
+  devices[key] = { ua, pairedAt: devices[key]?.pairedAt || now, lastSeen: now };
+  writeDevices(devices);
+  return key;
+}
+
 const PAIR_MAX_ATTEMPTS = 5;
 const PAIR_MAX_SUCCESS = 8;
 const PAIR_TTL_MS = 10 * 60_000;
@@ -1443,18 +1515,28 @@ async function handleApi(req, res, url) {
       pairAttempts++; // 只有失敗才累計，成功配對不會把額度用完
       throw new HttpError(401, '配對碼錯誤');
     }
-    if (pairSuccesses >= PAIR_MAX_SUCCESS) {
-      throw new HttpError(429, '已達裝置數上限，請重新啟動伺服器');
+    // 上限以「已登記的裝置」為準，不是本次程序的配對次數。
+    const devices = readDevices();
+    const known = deviceIdOf(req);
+    if (!known && Object.keys(devices).length >= PAIR_MAX_SUCCESS) {
+      throw new HttpError(429, '已達裝置數上限，請先刪掉 .state/devices.json 再重新配對');
     }
-    pairSuccesses++;
-    res.setHeader(
-      'Set-Cookie',
+    const deviceId = registerDevice(req, known);
+    pairSuccesses = Object.keys(readDevices()).length;
+    res.setHeader('Set-Cookie', [
       `sp_token=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
-    );
+      `sp_dev=${deviceId}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+    ]);
     return json(res, 200, { token: TOKEN, devices: pairSuccesses });
   }
 
   if (!isAuthed(req, url)) throw new HttpError(401, '需要配對');
+
+  // 改版前配對的裝置手上只有 token；第一次進來時補發裝置 id，否則畫面會永遠顯示 0 台。
+  if (!isLoopback(req) && !deviceIdOf(req)) {
+    const id = registerDevice(req, null);
+    res.setHeader('Set-Cookie', `sp_dev=${id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`);
+  }
 
   // 寫入類操作先處理，避免與同路徑的 GET 分支互相擋住。
   if (pathname === '/api/file' && req.method === 'PUT') {
@@ -1498,7 +1580,7 @@ async function handleApi(req, res, url) {
     return json(res, 200, {
       code: pairCode,
       expiresInSeconds: Math.max(0, Math.round((pairExpiresAt - Date.now()) / 1000)),
-      devices: pairSuccesses,
+      devices: Object.keys(readDevices()).length,
       maxDevices: PAIR_MAX_SUCCESS,
     });
   }
