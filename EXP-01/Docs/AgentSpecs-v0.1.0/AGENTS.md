@@ -8,6 +8,9 @@
 ## 文件入口
 - [美術資產規格](Docs/AssetStandards.md)
 - [資產修復與實驗規格](Docs/AssetRefinement.md)
+- [光照規格（候選）](Docs/LightingStandards.md)
+- [人物融合與動畫攝影（候選）](Docs/CompositingPipeline.md)
+- [合成品質驗收（候選）](Docs/QualityValidation.md)
 
 ## 執行順序
 1. 探測現有目錄、資產、ComfyUI 版本、GPU、VRAM、RAM、可用模型與節點；不得假設環境已安裝。
