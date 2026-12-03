@@ -7,6 +7,8 @@
 
 ## 最短啟動路徑
 
+日常操作（開哪一組服務、平板配對與撒銷、VRAM 基線、常見狀況）看 **`Studio/Docs/Runbook.md`**。
+
 ```powershell
 # 1. 啟動（也可以直接雙擊 start.cmd）
 node H:\BeyondTrainingData\Tools\StoryPad\server.mjs

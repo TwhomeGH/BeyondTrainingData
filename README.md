@@ -29,6 +29,8 @@
 | `Docs/` | 企劃文件（`work.md` 企劃草案、`workline.md` 關卡規劃） | 是 |
 | `Tools/StoryPad/` | 平板用 Markdown 編輯器 | 是（`.state/` 除外） |
 
+**日常操作入口：`Studio/Docs/Runbook.md`**（重開機後開哪一組服務、平板配對與撒銷、VRAM 基線、常見狀況）。
+
 ## 作品與實驗的界線
 
 | 類型 | 位置 | 判準 | 例子 |
